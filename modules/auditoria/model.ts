@@ -20,6 +20,8 @@ export type ItemAuditoria = {
   setor?: string;
   /** Requisito acrescentado durante a auditoria (não veio do modelo). */
   extra?: boolean;
+  /** Critério do Mapa de Risco ligado ao requisito (p, c, cx, pe, h ou g = só nota). Sem ele: pelo modelo/padrão. */
+  criterio?: string;
 };
 export type Auditoria = SyncRow & {
   filial_id: string;
@@ -71,7 +73,8 @@ export function catalogo(lista?: StatusDef[] | null): Catalogo {
 export const catalogoDa = (a: Pick<Auditoria, 'status_lista'>) => catalogo(a.status_lista);
 
 /* ---------- Modelos de checklist ---------- */
-export type RequisitoModelo = { texto: string; setor?: string };
+/** `criterio`: critério do Mapa de Risco ligado ao requisito (ver modules/riscos/integracao.ts). */
+export type RequisitoModelo = { texto: string; setor?: string; criterio?: string };
 /** Modelo de checklist (requisitos e status). O id 'padrao', se gravado, substitui o checklist padrão. */
 export type ModeloChecklist = SyncRow & { nome: string; requisitos: RequisitoModelo[]; status: StatusDef[] };
 export const MODELO_PADRAO = 'padrao';
@@ -179,7 +182,7 @@ export const modeloPadrao = (): ModeloChecklist => ({
 });
 /** Requisitos do modelo viram os itens da auditoria. */
 export const itensDoModelo = (m: Pick<ModeloChecklist, 'requisitos'>): ItemAuditoria[] =>
-  m.requisitos.map((r, i) => ({ id: i + 1, titulo: r.texto, setor: r.setor || undefined, status: '', obs: '', acao: { tarefa: '', responsavel: '', prazo: '' }, fotos: [] }));
+  m.requisitos.map((r, i) => ({ id: i + 1, titulo: r.texto, setor: r.setor || undefined, ...(r.criterio ? { criterio: r.criterio } : {}), status: '', obs: '', acao: { tarefa: '', responsavel: '', prazo: '' }, fotos: [] }));
 /** Setor do item: o gravado nele ou, nas auditorias antigas do checklist padrão, pela faixa de itens. */
 export const setorDoItem = (i: ItemAuditoria, a: Pick<Auditoria, 'modelo_id'>) =>
   i.setor ?? (!a.modelo_id || a.modelo_id === MODELO_PADRAO ? SETORES.find(x => i.id >= x.de && i.id <= x.ate)?.nome ?? '' : '');

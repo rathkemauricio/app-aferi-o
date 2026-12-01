@@ -29,7 +29,9 @@ type Nozzle = { id: string; number: string; fuel: string; tanque?: string };
 type Pump = { id: string; number: string; modelo?: string; nozzles: Nozzle[] };
 type Branch = { id: string; code: string; name: string; city: string; state: string; pumps: Pump[] };
 type NozzleResult = { pumpId: string; nozzleId: string; pump: string; nozzle: string; fuel: string; tanque?: string; done: boolean; checks: string[]; notes: string[] };
-type Audit = { id: string; branchId: string; branchName: string; branchCode: string; branchCity: string; branchState: string; date: string; auditor: string; aferidor?: string; seal: string; inmetro: string; panels: string; rodilhas: string; condBombas?: string; condBombasObs?: string; condIlhas?: string; condIlhasObs?: string; generalNotes: string; observations: string; results: NozzleResult[] };
+type Audit = { id: string; branchId: string; branchName: string; branchCode: string; branchCity: string; branchState: string; date: string; auditor: string; aferidor?: string; seal: string; inmetro: string; panels: string; rodilhas: string; condBombas?: string; condBombasObs?: string; condIlhas?: string; condIlhasObs?: string; generalNotes: string; observations: string; results: NozzleResult[];
+  /** Em andamento: gravada desde a escolha da filial e salva a cada mudança (status 'open'); some ao finalizar. */
+  andamento?: boolean };
 type DashboardData = { branches: Branch[]; audits: Audit[] };
 type ModuleSession = { tab: Tab; branchSearch: string; historyBranch: string; historyFrom: string; historyTo: string; draft: AuditDraft; auditStage: 'branch' | 'equipment' | 'nozzle' | 'final'; selectedPumpId: string; selectedNozzleId: string; auditMeta: Record<string, string>; formKind: FormKind | null; form: Record<string, string>; editingId: string; formBranchId: string; formPumpId: string; flowStarted: number | null };
 type AuditDraft = { branchId: string; data: Record<string, { checks: string[]; notes: string[] }> };
@@ -42,7 +44,7 @@ type AuditRow = SyncRow & { branch: string; service_date: string; status: string
 type Equipamentos = { pumps: Pump[] };
 // Inspeções continuam em service_records. Filiais e equipamentos vêm do cadastro compartilhado (lib/data).
 const auditsCol = afericoesCol as unknown as Collection<AuditRow>; // mesma coleção usada pela Agenda (registros.ts)
-function auditRow(a: Audit): AuditRow { return ({ id: a.id, branch: a.branchName, service_date: a.date || today(), status: 'done', payload: { kind: 'audit', value: a } }); }
+function auditRow(a: Audit): AuditRow { return ({ id: a.id, branch: a.branchName, service_date: a.date || today(), status: a.andamento ? 'open' : 'done', payload: { kind: 'audit', value: a } }); }
 const SESSION_KEY = STORAGE_KEY + '.session.v1';
 const ULTIMO_AFERIDOR = 'nevoeiro.afericoes.ultimo-aferidor';
 const CRITERIA = ['Lenta', 'Rápida', 'Erro', 'Luz', 'Mangueira', 'BICO', 'Lacres', 'Sump', 'Vazão', 'Des. 60s'];
@@ -68,6 +70,13 @@ function auditStatus(a: Audit) {
   if (checks.includes('OB')) return 'OB';
   return 'C';
 }
+/** Rascunho por bico a partir dos resultados gravados (para retomar ou editar). */
+function draftDe(a: Audit): AuditDraft {
+  const porBico: AuditDraft['data'] = {};
+  a.results.filter(r => r.done).forEach(r => { porBico[r.nozzleId] = { checks: [...r.checks], notes: [...r.notes] }; });
+  return { branchId: a.branchId, data: porBico };
+}
+const metaDe = (a: Audit): Record<string, string> => ({ date: a.date, auditor: a.auditor, aferidor: a.aferidor ?? '', seal: a.seal, inmetro: a.inmetro, panels: a.panels, rodilhas: a.rodilhas, condBombas: a.condBombas ?? '', condBombasObs: a.condBombasObs ?? '', condIlhas: a.condIlhas ?? '', condIlhasObs: a.condIlhasObs ?? '', generalNotes: a.generalNotes, observations: a.observations, editId: a.id });
 const htmlEscape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char] ?? char));
 
 export default function AfericoesModule() {
@@ -253,26 +262,41 @@ export default function AfericoesModule() {
   const removePump = (branchId: string, pumpId: string) => confirmAction('Excluir bomba?', 'Os bicos cadastrados nesta bomba também serão removidos.', 'Excluir', () => { const next = { ...data, branches: data.branches.map(b => b.id === branchId ? { ...b, pumps: b.pumps.filter(p => p.id !== pumpId) } : b) }; void persist(next); });
   const removeNozzle = (branchId: string, pumpId: string, nozzleId: string) => confirmAction('Excluir bico?', '', 'Excluir', () => { const next = { ...data, branches: data.branches.map(b => b.id === branchId ? { ...b, pumps: b.pumps.map(p => p.id === pumpId ? { ...p, nozzles: p.nozzles.filter(n => n.id !== nozzleId) } : p) } : b) }; void persist(next); });
 
+  const metaNova = (): Record<string, string> => ({ date: today(), auditor: usuario, aferidor: ultimoAferidor.current, seal: '', inmetro: '', panels: '', rodilhas: '', condBombas: '', condBombasObs: '', condIlhas: '', condIlhasObs: '', generalNotes: '', observations: '', editId: '' });
+  /** Aferir: a aferição em andamento continua de onde parou; sem nenhuma, escolhe a filial. Nada é descartado. */
   const beginAudit = () => {
-    const hasWork = !!draft.branchId || Object.keys(draft.data).length > 0;
-    const start = () => { setDraft(emptyDraft()); setAuditStage('branch'); setSelectedPumpId(''); setSelectedNozzleId(''); setAuditMeta({ date: today(), auditor: usuario, aferidor: ultimoAferidor.current, seal: '', inmetro: '', panels: '', rodilhas: '', condBombas: '', condBombasObs: '', condIlhas: '', condIlhasObs: '', generalNotes: '', observations: '' }); setTab('auditoria'); };
-    if (hasWork) { confirmAction('Iniciar nova afericao?', 'O rascunho atual sera descartado. Deseja continuar?', 'Descartar e iniciar', start); return; }
-    start();
+    if (draft.branchId && auditStage !== 'branch') { setTab('auditoria'); return; }
+    setDraft(emptyDraft()); setAuditStage('branch'); setSelectedPumpId(''); setSelectedNozzleId(''); setAuditMeta(metaNova()); setTab('auditoria');
   };
+  /** Abre (retoma) uma aferição gravada: em andamento ou já finalizada (volta a ficar em andamento até finalizar de novo). */
+  const retomar = (a: Audit) => {
+    flushAutoSave();
+    setDraft(draftDe(a)); setAuditMeta(metaDe(a));
+    setSelectedPumpId(''); setSelectedNozzleId(''); setFlowStarted(null); setDetailAudit(null);
+    setAuditStage('equipment'); setTab('auditoria');
+  };
+  /** Escolher a filial: se ela já tem aferição em andamento (de qualquer aparelho), continua nela; senão abre uma nova, já gravada. */
+  const escolherFilial = (b: Branch) => {
+    const aberta = data.audits.find(a => a.andamento && a.branchId === b.id);
+    if (aberta) { retomar(aberta); return; }
+    const meta = { ...metaNova(), editId: uid('afericao') };
+    setDraft({ branchId: b.id, data: {} }); setAuditMeta(meta); setAuditStage('equipment');
+    pendenteSalvar.current = true;
+  };
+  /** Descarta a aferição em andamento (apaga o registro, em todos os aparelhos). */
+  const descartarAfericao = () => confirmAction('Descartar esta aferição?', 'A aferição em andamento é apagada em todos os aparelhos, com os bicos já registrados. Não dá para desfazer.', 'Descartar', () => {
+    const id = auditMeta.editId;
+    const rec = id ? data.audits.find(a => a.id === id) : undefined;
+    if (rec?.andamento) auditsCol.remove(id);
+    pendenteSalvar.current = false;
+    setDraft(emptyDraft()); setAuditStage('branch'); setSelectedPumpId(''); setSelectedNozzleId(''); setFlowStarted(null); setAuditMeta(metaNova());
+  });
   /** Editar uma aferição salva: volta para os bicos com o que foi registrado; ao salvar, substitui a mesma aferição. */
   const editarAfericao = (a: Audit) => {
     if (!data.branches.some(b => b.id === a.branchId)) { notify('Filial não encontrada', 'A filial desta aferição não está mais no cadastro.'); return; }
-    const abrir = () => {
-      const porBico: AuditDraft['data'] = {};
-      a.results.filter(r => r.done).forEach(r => { porBico[r.nozzleId] = { checks: [...r.checks], notes: [...r.notes] }; });
-      setDraft({ branchId: a.branchId, data: porBico });
-      setAuditMeta({ date: a.date, auditor: a.auditor, aferidor: a.aferidor ?? '', seal: a.seal, inmetro: a.inmetro, panels: a.panels, rodilhas: a.rodilhas, condBombas: a.condBombas ?? '', condBombasObs: a.condBombasObs ?? '', condIlhas: a.condIlhas ?? '', condIlhasObs: a.condIlhasObs ?? '', generalNotes: a.generalNotes, observations: a.observations, editId: a.id });
-      setSelectedPumpId(''); setSelectedNozzleId(''); setFlowStarted(null); setDetailAudit(null);
-      setAuditStage('equipment'); setTab('auditoria');
-    };
-    const temRascunho = (!!draft.branchId || Object.keys(draft.data).length > 0) && auditMeta.editId !== a.id;
-    if (temRascunho) { confirmAction('Editar esta aferição?', 'A aferição em andamento (não salva) será descartada.', 'Descartar e editar', abrir); return; }
-    abrir();
+    // A aferição aberta agora já está gravada no servidor: trocar de aferição não perde nada.
+    if (a.andamento) { retomar(a); return; }
+    confirmAction('Reabrir esta aferição?', 'Ela volta a ficar em andamento (salva a cada mudança) até você finalizar de novo.', 'Reabrir', () => { retomar(a); pendenteSalvar.current = true; });
   };
   const excluirAfericao = (a: Audit) => confirmAction('Excluir aferição?', `${a.branchName} #${a.branchCode} · ${dateLabel(a.date)}. A aferição sai do histórico em todos os aparelhos. Não dá para desfazer.`, 'Excluir', () => {
     auditsCol.remove(a.id);
@@ -299,7 +323,7 @@ export default function AfericoesModule() {
   const bicosFeitos = branch ? branch.pumps.reduce((n, p) => n + p.nozzles.filter(z => draft.data[z.id]?.checks.some(v => !!v)).length, 0) : 0;
   const naoConformes = branch ? Object.values(draft.data).filter(d => d.checks.includes('NC')).length : 0;
   useAtividade(branch && auditStage !== 'branch' ? {
-    modulo: 'afericoes', titulo: auditMeta.editId ? 'Editando aferição' : 'Aferição de bicos', filial: `${branch.name} #${branch.code}`,
+    modulo: 'afericoes', titulo: 'Aferição de bicos (em andamento)', filial: `${branch.name} #${branch.code}`,
     detalhe: `${bicosFeitos} de ${totalBicos} bicos aferidos${naoConformes ? ` · ${naoConformes} com não conformidade` : ''}${currentPump && currentNozzle ? ` · agora: bomba ${currentPump.number}, bico ${currentNozzle.number}` : auditStage === 'final' ? ' · finalizando' : ''}`,
     pct: totalBicos ? (bicosFeitos / totalBicos) * 100 : 0, abrir: '/afericoes',
   } : null);
@@ -309,23 +333,72 @@ export default function AfericoesModule() {
     const result = draft.data[selectedNozzleId]; if (!result?.checks.some(v => !!v)) { notify('Aferição vazia', 'Preencha ao menos um critério antes de salvar o bico.'); return; }
     setAuditStage('equipment'); setSelectedPumpId(''); setSelectedNozzleId(''); setFlowStarted(null);
   };
-  const saveAudit = () => {
-    if (!branch) return;
+  /** Aferição a partir do rascunho (bicos sem registro entram como não realizados). */
+  const montarAudit = (andamento: boolean): Audit | null => {
+    if (!branch || !auditMeta.editId) return null;
     const results: NozzleResult[] = [];
     branch.pumps.forEach(p => p.nozzles.forEach(n => { const entry = draft.data[n.id]; results.push({ pumpId: p.id, nozzleId: n.id, pump: p.number, nozzle: n.number, fuel: n.fuel, ...(n.tanque ? { tanque: n.tanque } : {}), done: !!entry, checks: entry?.checks ?? CRITERIA.map(() => ''), notes: entry?.notes ?? CRITERIA.map(() => '') }); }));
-    if (!results.some(r => r.done)) { notify('Nenhum bico aferido', 'Registre ao menos um bico antes de salvar.'); return; }
+    const original = data.audits.find(a => a.id === auditMeta.editId);
+    return { id: auditMeta.editId, branchId: branch.id, branchName: branch.name, branchCode: branch.code, branchCity: branch.city, branchState: branch.state, date: auditMeta.date, auditor: original?.auditor || usuario, aferidor: (auditMeta.aferidor ?? '').trim(), seal: auditMeta.seal, inmetro: auditMeta.inmetro, panels: auditMeta.panels, rodilhas: auditMeta.rodilhas, condBombas: auditMeta.condBombas ?? '', condBombasObs: auditMeta.condBombasObs ?? '', condIlhas: auditMeta.condIlhas ?? '', condIlhasObs: auditMeta.condIlhasObs ?? '', generalNotes: auditMeta.generalNotes, observations: auditMeta.observations, results, ...(andamento ? { andamento: true } : {}) };
+  };
+  const montarRef = useRef(montarAudit); montarRef.current = montarAudit;
+  /** Grava a aferição em andamento (só quando mudou algo desde a escolha da filial). */
+  const pendenteSalvar = useRef(false);
+  const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushAutoSave = useCallback(() => {
+    if (autoSaveTimer.current) { clearTimeout(autoSaveTimer.current); autoSaveTimer.current = null; }
+    if (!pendenteSalvar.current) return;
+    pendenteSalvar.current = false;
+    const a = montarRef.current(true);
+    if (!a) return;
+    const atual = auditsCol.get(a.id)?.payload?.value;
+    if (!atual || JSON.stringify(atual) !== JSON.stringify(a)) auditsCol.put(auditRow(a));
+  }, []);
+  // Toda mudança na aferição aberta vai para o servidor (meio segundo depois), mesmo saindo do bico, da tela ou do app.
+  const primeiraCarga = useRef(true);
+  useEffect(() => {
+    if (!loaded) return;
+    if (primeiraCarga.current) { primeiraCarga.current = false; return; } // sessão restaurada: nada mudou ainda
+    if (!draft.branchId || !auditMeta.editId) return;
+    pendenteSalvar.current = true;
+    if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
+    autoSaveTimer.current = setTimeout(flushAutoSave, 500);
+  }, [loaded, draft, auditMeta, flushAutoSave]);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', st => { if (st !== 'active') flushAutoSave(); });
+    return () => { sub.remove(); flushAutoSave(); };
+  }, [flushAutoSave]);
+  // Sessão antiga (antes da gravação automática): rascunho sem registro ganha um id e passa a ser gravado.
+  useEffect(() => {
+    if (loaded && draft.branchId && auditStage !== 'branch' && !auditMeta.editId) { setAuditMeta(m => ({ ...m, editId: uid('afericao') })); }
+  }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Finalizada ou excluída em outro aparelho: este aparelho sai dela.
+  useEffect(() => {
+    if (!loaded || !auditMeta.editId || pendenteSalvar.current) return;
+    const rec = auditsSnap.list.find(r => r.id === auditMeta.editId)?.payload?.value;
+    if (rec && !rec.andamento && auditStage !== 'branch' && auditsCol.pulledOnce) {
+      setDraft(emptyDraft()); setAuditStage('branch'); setSelectedPumpId(''); setSelectedNozzleId(''); setAuditMeta(metaNova());
+      notify('Aferição finalizada', `A aferição de ${rec.branchName} foi finalizada em outro aparelho e está no histórico.`);
+    }
+  }, [auditsSnap.version]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const saveAudit = () => {
+    const audit = montarAudit(false);
+    if (!audit) return;
+    if (!audit.results.some(r => r.done)) { notify('Nenhum bico aferido', 'Registre ao menos um bico antes de finalizar.'); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(auditMeta.date)) { notify('Data inválida', 'Informe a data no formato AAAA-MM-DD.'); return; }
-    const editId = auditMeta.editId || '';
-    const original = editId ? data.audits.find(a => a.id === editId) : undefined;
-    const audit: Audit = { id: editId || uid('afericao'), branchId: branch.id, branchName: branch.name, branchCode: branch.code, branchCity: branch.city, branchState: branch.state, date: auditMeta.date, auditor: original?.auditor || usuario, aferidor: (auditMeta.aferidor ?? '').trim(), seal: auditMeta.seal, inmetro: auditMeta.inmetro, panels: auditMeta.panels, rodilhas: auditMeta.rodilhas, condBombas: auditMeta.condBombas ?? '', condBombasObs: auditMeta.condBombasObs ?? '', condIlhas: auditMeta.condIlhas ?? '', condIlhasObs: auditMeta.condIlhasObs ?? '', generalNotes: auditMeta.generalNotes, observations: auditMeta.observations, results };
+    if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
+    pendenteSalvar.current = false;
     if (audit.aferidor) { ultimoAferidor.current = audit.aferidor; void AsyncStorage.setItem(ULTIMO_AFERIDOR, audit.aferidor).catch(() => undefined); }
-    void persist({ ...data, audits: editId ? data.audits.map(a => (a.id === editId ? audit : a)) : [audit, ...data.audits] });
-    setDraft(emptyDraft()); setAuditStage('branch'); setAuditMeta(m => ({ ...m, editId: '' })); setTab('historico');
-    notify(editId ? 'Aferição atualizada' : 'Aferição salva', 'O resultado está disponível no histórico.');
+    auditsCol.put(auditRow(audit));
+    setDraft(emptyDraft()); setAuditStage('branch'); setAuditMeta(metaNova()); setTab('historico');
+    notify('Aferição finalizada', 'O resultado está disponível no histórico.');
   };
 
   const filteredBranches = useMemo(() => data.branches.filter(b => (b.name + ' ' + b.code).toLowerCase().includes(branchSearch.toLowerCase())), [data.branches, branchSearch]);
-  const filteredAudits = useMemo(() => data.audits.filter(a => (!historyBranch || (a.branchName + ' ' + a.branchCode).toLowerCase().includes(historyBranch.toLowerCase())) && (!historyFrom || a.date >= historyFrom) && (!historyTo || a.date <= historyTo)).sort((a, b) => b.date.localeCompare(a.date)), [data.audits, historyBranch, historyFrom, historyTo]);
+  const concluidas = useMemo(() => data.audits.filter(a => !a.andamento), [data.audits]);
+  const emAndamento = useMemo(() => data.audits.filter(a => a.andamento), [data.audits]);
+  const filteredAudits = useMemo(() => concluidas.filter(a => (!historyBranch || (a.branchName + ' ' + a.branchCode).toLowerCase().includes(historyBranch.toLowerCase())) && (!historyFrom || a.date >= historyFrom) && (!historyTo || a.date <= historyTo)).sort((a, b) => b.date.localeCompare(a.date)), [concluidas, historyBranch, historyFrom, historyTo]);
   const pumpCount = data.branches.reduce((sum, b) => sum + b.pumps.length, 0);
   const nozzleCount = data.branches.reduce((sum, b) => sum + b.pumps.reduce((n, p) => n + p.nozzles.length, 0), 0);
   const exportBackup = () => Share.share({ title: 'Backup EasyAudit', message: JSON.stringify(data, null, 2) });
@@ -381,7 +454,7 @@ export default function AfericoesModule() {
   const page: Record<Tab, { title: string; subtitle: string }> = {
     inicio: { title: 'Visão geral', subtitle: 'Rede de postos' },
     filiais: { title: 'Filiais', subtitle: 'Unidades, bombas e bicos cadastrados' },
-    auditoria: { title: auditMeta.editId ? 'Editar aferição' : 'Nova aferição', subtitle: branch ? `${branch.name} #${branch.code}` : 'Escolha a filial para começar' },
+    auditoria: { title: branch && auditStage !== 'branch' ? 'Aferição em andamento' : 'Nova aferição', subtitle: branch && auditStage !== 'branch' ? `${branch.name} #${branch.code} · salva automaticamente` : 'Escolha a filial para começar' },
     historico: { title: 'Histórico', subtitle: `${filteredAudits.length} aferição(ões) encontrada(s)` },
   };
   const newBranch = () => router.push('/filiais');
@@ -527,11 +600,15 @@ export default function AfericoesModule() {
       <SectionHeader title="Escolha a filial" />
       {data.branches.length ? (
         <Card style={s.listCard}>
-          {data.branches.map((b, i) => (
-            <ListRow key={b.id} style={i > 0 && s.divided} icon={StorefrontIcon} tint="sky" title={`${b.name} #${b.code}`}
-              subtitle={`${[b.city, b.state].filter(Boolean).join(', ') || 'Sem cidade'} · ${b.pumps.length} bomba(s)`}
-              onPress={() => { setDraft({ branchId: b.id, data: {} }); setAuditStage('equipment'); }} />
-          ))}
+          {data.branches.map((b, i) => {
+            const aberta = emAndamento.find(a => a.branchId === b.id);
+            return (
+              <ListRow key={b.id} style={i > 0 && s.divided} icon={StorefrontIcon} tint="sky" title={`${b.name} #${b.code}`}
+                subtitle={`${[b.city, b.state].filter(Boolean).join(', ') || 'Sem cidade'} · ${b.pumps.length} bomba(s)`}
+                right={aberta ? <StatusPill label={`Em andamento · ${aberta.results.filter(r => r.done).length} bico(s)`} tone="warning" /> : undefined}
+                onPress={() => escolherFilial(b)} />
+            );
+          })}
         </Card>
       ) : <EmptyState icon={StorefrontIcon} title="Nenhuma filial cadastrada" text="Cadastre a filial com suas bombas e bicos antes de aferir." action={{ label: 'Cadastrar filial', icon: PlusIcon, onPress: newBranch }} />}
     </>;
@@ -539,7 +616,8 @@ export default function AfericoesModule() {
     if (auditStage === 'equipment' && branch) {
       const filled = Object.keys(draft.data).length;
       return <>
-        <Button title="Trocar filial" icon={ArrowLeftIcon} variant="ghost" size="sm" style={s.alignStart} onPress={() => setAuditStage('branch')} />
+        <Button title="Outra filial" icon={ArrowLeftIcon} variant="ghost" size="sm" style={s.alignStart} onPress={() => { flushAutoSave(); setDraft(emptyDraft()); setAuditMeta(metaNova()); setAuditStage('branch'); }} />
+        <View style={s.note}><Text style={s.noteText}>Aferição em andamento: tudo o que você registra é salvo sozinho, no servidor. Pode sair do bico, da tela ou do app; ela continua aqui (e em Início) até você finalizar.</Text></View>
         {croquiDaAfericao(false)}
         <Button title="Aferição interativa (tela cheia)" icon={GasPumpIcon} onPress={() => setInterativa(true)} disabled={!branch.pumps.some(p => p.nozzles.length)} />
         {interativa ? (
@@ -690,7 +768,8 @@ export default function AfericoesModule() {
         <Field label="Observação geral" value={auditMeta.generalNotes} onChangeText={v => setAuditMeta(m => ({ ...m, generalNotes: v }))} />
         <Field label="Irregularidades encontradas" value={auditMeta.observations} onChangeText={v => setAuditMeta(m => ({ ...m, observations: v }))} placeholder="Descreva a ocorrência e o código NC correspondente" multiline />
       </Card>
-      <Button title="Salvar aferição" icon={CheckIcon} onPress={saveAudit} />
+      <Button title="Finalizar aferição" icon={CheckIcon} onPress={saveAudit} />
+      <Button title="Descartar aferição" icon={TrashIcon} variant="ghost" onPress={descartarAfericao} />
     </>;
 
     return <EmptyState icon={StorefrontIcon} title="Selecione uma filial" text="Volte ao início da aferição para escolher a unidade." action={{ label: 'Escolher filial', onPress: () => setAuditStage('branch') }} />;
@@ -783,21 +862,34 @@ export default function AfericoesModule() {
             <Card style={s.cta}>
               <IconTile icon={ClipboardTextIcon} tint="indigo" size={44} />
               <View style={s.flex}>
-                <Text style={textStyles.bodyStrong}>Registrar aferição</Text>
-                <Text style={textStyles.caption}>Filial, bombas e bicos em sequência.</Text>
+                <Text style={textStyles.bodyStrong}>{branch && auditStage !== 'branch' ? `Continuar: ${branch.name} #${branch.code}` : 'Registrar aferição'}</Text>
+                <Text style={textStyles.caption}>{branch && auditStage !== 'branch' ? `${bicosFeitos} de ${totalBicos} bicos aferidos · salva automaticamente` : 'Filial, bombas e bicos em sequência.'}</Text>
               </View>
-              <Button title="Iniciar" icon={PlusIcon} size="sm" onPress={beginAudit} />
+              <Button title={branch && auditStage !== 'branch' ? 'Continuar' : 'Iniciar'} icon={branch && auditStage !== 'branch' ? PlayIcon : PlusIcon} size="sm" onPress={beginAudit} />
             </Card>
+            {emAndamento.length ? <>
+              <SectionHeader title={`Em andamento (${emAndamento.length})`} />
+              <Card style={s.listCard}>
+                {emAndamento.map((a, i) => {
+                  const feitos = a.results.filter(r => r.done).length;
+                  return (
+                    <ListRow key={a.id} style={i > 0 && s.divided} icon={ClipboardTextIcon} tint="amber" title={`${a.branchName} #${a.branchCode}`}
+                      subtitle={`${dateLabel(a.date)} · ${feitos} de ${a.results.length} bicos · ${a.auditor || 'sem responsável'}`}
+                      right={<StatusPill label={auditMeta.editId === a.id ? 'Aberta aqui' : 'Continuar'} tone="warning" />} onPress={() => retomar(a)} />
+                  );
+                })}
+              </Card>
+            </> : null}
             <View style={s.stats}>
               <Stat icon={StorefrontIcon} tint="sky" label="Filiais" value={data.branches.length} />
               <Stat icon={GasPumpIcon} tint="indigo" label="Bombas" value={pumpCount} />
               <Stat icon={DropIcon} tint="emerald" label="Bicos" value={nozzleCount} />
-              <Stat icon={ListChecksIcon} tint="amber" label="Aferições" value={data.audits.length} />
+              <Stat icon={ListChecksIcon} tint="amber" label="Aferições" value={concluidas.length} />
             </View>
 
-            <SectionHeader title="Aferições recentes" action={data.audits.length ? 'Ver histórico' : undefined} onPress={() => setTab('historico')} />
-            {data.audits.length ? (
-              <Card style={s.listCard}>{data.audits.slice(0, 4).map((a, i) => <AuditRow key={a.id} audit={a} divided={i > 0} onPress={() => setDetailAudit(a)} />)}</Card>
+            <SectionHeader title="Aferições recentes" action={concluidas.length ? 'Ver histórico' : undefined} onPress={() => setTab('historico')} />
+            {concluidas.length ? (
+              <Card style={s.listCard}>{concluidas.slice(0, 4).map((a, i) => <AuditRow key={a.id} audit={a} divided={i > 0} onPress={() => setDetailAudit(a)} />)}</Card>
             ) : <EmptyState icon={ListChecksIcon} title="Nenhuma aferição ainda" text="As aferições salvas aparecem aqui com o resultado de cada filial." />}
 
             <SectionHeader title="Filiais" action={data.branches.length ? 'Ver todas' : undefined} onPress={() => setTab('filiais')} />
@@ -893,7 +985,7 @@ export default function AfericoesModule() {
           <Button title="Exportar PDF" icon={FilePdfIcon} onPress={() => void exportPdf(detailAudit)} />
           <Button title="Enviar por e-mail" icon={EnvelopeIcon} variant="secondary" onPress={() => { setEmailAudit(detailAudit); setDetailAudit(null); }} />
           <View style={s.twoCol}>
-            <Button title="Editar" icon={PencilSimpleIcon} variant="secondary" style={s.flex} onPress={() => editarAfericao(detailAudit)} />
+            <Button title="Reabrir" icon={PencilSimpleIcon} variant="secondary" style={s.flex} onPress={() => editarAfericao(detailAudit)} />
             <Button title="Excluir" icon={TrashIcon} variant="danger" style={s.flex} onPress={() => excluirAfericao(detailAudit)} />
           </View>
         </>}

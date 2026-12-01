@@ -1,7 +1,5 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
 import { useCollection } from '../lib/sync';
+import { afericoesCol } from './afericoes/registros';
 import { auditoriasCol } from './auditoria/store';
 import { inventariosCol } from './coleta/store';
 import { medicoesCol } from './tanques/store';
@@ -28,18 +26,9 @@ export function useAvisoAuditoria() {
   return n ? `${plural(n, 'auditoria em andamento', 'auditorias em andamento')}` : null;
 }
 
-/** Aferição começada e ainda não salva (fica no rascunho deste aparelho). */
-const SESSAO_AFERICOES = 'nevoeiro.afericoes.dashboard.v1.session.v1';
+/** Aferições em andamento (gravadas no servidor desde a escolha da filial, até finalizar). */
 export function useAvisoAfericoes() {
-  const [aviso, setAviso] = useState<string | null>(null);
-  useFocusEffect(useCallback(() => {
-    void AsyncStorage.getItem(SESSAO_AFERICOES).then(v => {
-      try {
-        const s = v ? JSON.parse(v) as { draft?: { branchId?: string; data?: Record<string, unknown> }; auditMeta?: { editId?: string } } : null;
-        const n = Object.keys(s?.draft?.data ?? {}).length;
-        setAviso(s?.draft?.branchId ? (s.auditMeta?.editId ? 'Edição de aferição em andamento' : n ? `Aferição em andamento · ${plural(n, 'bico', 'bicos')}` : 'Aferição em andamento') : null);
-      } catch { setAviso(null); }
-    }).catch(() => setAviso(null));
-  }, []));
-  return aviso;
+  const { list } = useCollection(afericoesCol);
+  const n = list.filter(r => r.status === 'open').length;
+  return n ? `${plural(n, 'aferição em andamento', 'aferições em andamento')}` : null;
 }

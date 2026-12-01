@@ -1,10 +1,10 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, GestureHandlerRootView, usePanGesture, type PanGestureConfig } from 'react-native-gesture-handler';
 import Animated, { Extrapolation, interpolate, ReduceMotion, type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
-import { ArrowRightIcon, ResetIcon, XIcon } from '../../ui/icons';
+import { ArrowRightIcon, ResetIcon, SkipForwardIcon, XIcon } from '../../ui/icons';
 import { darkColor, ThemeContext, type ThemeColors } from '../../ui/theme';
 import { type PaletaImersiva, paletaImersiva } from '../../ui/imersivo';
 import { type Catalogo, type ItemAuditoria, tituloCurto } from './model';
@@ -14,7 +14,10 @@ import { type Catalogo, type ItemAuditoria, tituloCurto } from './model';
  * um requisito pendente por cartão. Arrastar para a direita marca Conforme, para a esquerda Não conforme e
  * para cima Não aplicável (os status do checklist da auditoria); os demais ficam nos botões de baixo.
  * Status que pedem constatação abrem o campo de observação antes do próximo cartão. "Desfazer" volta um.
+ * "Pular" tira o cartão da fila (desce para fora da tela) e o guarda em "Pulados": tocar num pulado traz o cartão
+ * de volta para a frente. No fim da fila, os pulados que sobraram aparecem para voltar a eles.
  */
+const PULAR = '__pular';
 
 type Dir = 'direita' | 'esquerda' | 'cima' | 'baixo';
 // Cores da tela: seguem o tema (ver ui/imersivo.ts). O cartão usa a cor dos campos, que sempre contrasta com a letra.
@@ -42,15 +45,19 @@ export function ModoCartoes({ itens, cat, setorDe, filial, onMudar, onFechar }: 
   const { width } = useWindowDimensions();
   const largura = Math.min(width - 32, 460);
   // Fila fixa ao abrir: os requisitos ainda não avaliados, na ordem do checklist.
-  const [fila] = useState(() => itens.filter(i => !i.status).map(i => i.id));
+  const [fila, setFila] = useState(() => itens.filter(i => !i.status).map(i => i.id));
   const [pos, setPos] = useState(0);
+  /** Cartões pulados (fora da fila até alguém voltar a eles). */
+  const [pulados, setPulados] = useState<number[]>([]);
+  /** O que foi feito, na ordem, para o "Desfazer": avaliar (avança a fila) ou pular. */
+  const historico = useRef<{ tipo: 'avaliou' | 'pulou'; id: number }[]>([]);
   const [obsDe, setObsDe] = useState<{ id: number; status: string } | null>(null);
   const [comando, setComando] = useState<{ n: number; status: string; dir: Dir } | null>(null);
   const arrasto = useSharedValue(0);
   const d = useMemo(() => direcoes(cat), [cat]);
   const porId = useMemo(() => new Map(itens.map(i => [i.id, i])), [itens]);
   // O cartão de trás assume a frente: o "arraste" volta a zero junto com a troca.
-  useLayoutEffect(() => { arrasto.set(0); }, [pos, arrasto]);
+  useLayoutEffect(() => { arrasto.set(0); }, [pos, fila[pos], arrasto]);
 
   const dirDe = (codigo: string): Dir => (codigo === d.direita ? 'direita' : codigo === d.esquerda ? 'esquerda' : codigo === d.cima ? 'cima' : 'baixo');
   /** Último requisito avaliado: dois toques seguidos (ou arraste + toque) não pulam o próximo. */
@@ -58,23 +65,48 @@ export function ModoCartoes({ itens, cat, setorDe, filial, onMudar, onFechar }: 
   const aplicar = useCallback((status: string) => {
     const id = fila[pos];
     if (id === undefined || ultimoAplicado.current === id) return;
-    ultimoAplicado.current = id;
-    onMudar(id, { status }, true);
     setComando(null);
+    if (status === PULAR) {
+      // Sai da fila (o próximo assume a frente) e vai para os pulados.
+      historico.current.push({ tipo: 'pulou', id });
+      setFila(f => f.filter(x => x !== id));
+      setPulados(l => [...l, id]);
+      return;
+    }
+    ultimoAplicado.current = id;
+    historico.current.push({ tipo: 'avaliou', id });
+    onMudar(id, { status }, true);
     setPos(p => p + 1);
     if (!cat.fecha(status)) setObsDe({ id, status }); // pede constatação: abre a observação antes do próximo
   }, [fila, pos, onMudar, cat]);
-  const desfazer = () => {
-    if (!pos) return;
-    onMudar(fila[pos - 1], { status: '' }, true);
+  /** Traz um cartão pulado de volta para a frente da fila. */
+  const voltarPara = (id: number) => {
+    if (obsDe) return;
+    setComando(null);
+    setPulados(l => l.filter(x => x !== id));
+    setFila(f => [...f.slice(0, pos), id, ...f.slice(pos).filter(x => x !== id)]);
     ultimoAplicado.current = null;
-    setObsDe(null); setComando(null); setPos(p => p - 1);
   };
+  const desfazer = () => {
+    const ult = historico.current.pop();
+    if (!ult) return;
+    setObsDe(null); setComando(null);
+    ultimoAplicado.current = null;
+    if (ult.tipo === 'pulou') {
+      // Desfaz o pulo: o cartão volta para a frente.
+      setPulados(l => l.filter(x => x !== ult.id));
+      setFila(f => [...f.slice(0, pos), ult.id, ...f.slice(pos).filter(x => x !== ult.id)]);
+      return;
+    }
+    onMudar(ult.id, { status: '' }, true);
+    setPos(p => Math.max(0, p - 1));
+  };
+  const podeDesfazer = historico.current.length > 0;
 
-  const total = fila.length;
-  const fim = pos >= total;
+  const total = fila.length + pulados.length;
+  const fim = pos >= fila.length;
   const visiveis = [0, 1, 2].map(k => fila[pos + k]).filter((id): id is number => id !== undefined);
-  const contagem = cat.lista.map(x => ({ ...x, n: fila.filter(id => porId.get(id)?.status === x.codigo).length })).filter(x => x.n);
+  const contagem = cat.lista.map(x => ({ ...x, n: fila.slice(0, pos).filter(id => porId.get(id)?.status === x.codigo).length })).filter(x => x.n);
 
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" statusBarTranslucent onRequestClose={onFechar}>
@@ -96,7 +128,8 @@ export function ModoCartoes({ itens, cat, setorDe, filial, onMudar, onFechar }: 
             <View style={e.pilha}>
               {fim && !obsDe ? (
                 <View style={[e.cartao, { width: largura, alignItems: 'center', justifyContent: 'center', gap: 12 }]}>
-                  <Text style={[e.cTitulo, { textAlign: 'center' }]}>{total ? 'Todos os requisitos avaliados' : 'Nenhum requisito pendente'}</Text>
+                  <Text style={[e.cTitulo, { textAlign: 'center' }]}>{pulados.length ? `Fim da fila · ${pulados.length} pulado${pulados.length > 1 ? 's' : ''}` : total ? 'Todos os requisitos avaliados' : 'Nenhum requisito pendente'}</Text>
+                  {pulados.length ? <Text style={[e.sub, { textAlign: 'center', fontSize: 13 }]}>Toque num requisito pulado (abaixo) para voltar a ele, ou volte ao checklist: os pulados continuam pendentes lá.</Text> : null}
                   <View style={e.selos}>
                     {contagem.map(x => <View key={x.codigo} style={[e.selo, { backgroundColor: x.cor }]}><Text style={e.seloTxt}>{x.n} {x.codigo}</Text></View>)}
                   </View>
@@ -132,9 +165,35 @@ export function ModoCartoes({ itens, cat, setorDe, filial, onMudar, onFechar }: 
                 ))}
               </View>
             </> : null}
-            <Pressable accessibilityRole="button" disabled={!pos} onPress={desfazer} style={[e.desfazer, !pos && { opacity: 0.4 }]}>
-              <ResetIcon size={16} color={P.fg} /><Text style={e.btnTxt}>Desfazer</Text>
-            </Pressable>
+            <View style={[e.linha, { justifyContent: 'center' }]}>
+              <Pressable accessibilityRole="button" disabled={!podeDesfazer} onPress={desfazer} style={[e.desfazer, !podeDesfazer && { opacity: 0.4 }]}>
+                <ResetIcon size={16} color={P.fg} /><Text style={e.btnTxt}>Desfazer</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Pular este requisito" disabled={fim || !!obsDe}
+                onPress={() => setComando(c => (c ? c : { n: Date.now(), status: PULAR, dir: 'baixo' }))}
+                style={[e.desfazer, (fim || !!obsDe) && { opacity: 0.4 }]}>
+                <Text style={e.btnTxt}>Pular</Text><SkipForwardIcon size={16} color={P.fg} weight="fill" />
+              </Pressable>
+            </View>
+
+            {/* Pulados: tocar traz o cartão de volta para a frente */}
+            {pulados.length ? (
+              <View style={{ gap: 6 }}>
+                <Text style={e.sub}>Pulados ({pulados.length}) · toque para voltar ao cartão</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                  {pulados.map(id => {
+                    const it = porId.get(id);
+                    return (
+                      <Pressable key={id} accessibilityRole="button" accessibilityLabel={`Voltar ao requisito ${id}`} disabled={!!obsDe} onPress={() => voltarPara(id)}
+                        style={({ pressed }) => [e.pulado, pressed && { opacity: 0.7 }]}>
+                        <ResetIcon size={14} color={P.fg} />
+                        <Text style={e.puladoTxt} numberOfLines={1}>{id}. {it ? tituloCurto(it.titulo) : ''}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            ) : null}
 
             {/* Observação dos status que pedem constatação */}
             {obsDe ? <Observacao item={porId.get(obsDe.id)} status={obsDe.status} cat={cat} onMudar={onMudar} onContinuar={() => setObsDe(null)} /> : null}
@@ -287,6 +346,8 @@ const criarEstilos = () => StyleSheet.create({
   botoes: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10 },
   botao: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center' },
   botaoTxt: { color: '#fff', fontSize: 16, fontWeight: '900' },
+  pulado: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: 240, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: P.painel2 },
+  puladoTxt: { color: P.fg, fontSize: 13, fontWeight: '700', flexShrink: 1 },
   desfazer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 999, backgroundColor: P.painel },
   btn: { borderRadius: 14, paddingVertical: 14, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
   btnTxt: { color: P.fg, fontWeight: '800', fontSize: 15 },

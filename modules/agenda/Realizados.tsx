@@ -69,7 +69,7 @@ export function useRealizados(filiais: Filial[], filialId: string) {
     });
     if (podeAcessar('afericoes')) afe.list.forEach(r => {
       const a = r.payload?.value;
-      if (!a) return;
+      if (!a || r.status === 'open') return; // em andamento: ainda não foi realizada
       const bicos = a.results.filter(x => x.done).length;
       out.push({
         id: `afe:${r.id}`, dia: a.date || r.service_date, filialId: a.branchId, tipo: 'afericao',

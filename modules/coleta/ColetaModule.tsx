@@ -21,7 +21,7 @@ import { useVoltarSemBotao } from '../../ui/voltar';
 import {
   bateBusca, categoriasDe, categoriasDoArquivo, podeSobra, rotuloSemSaldo, normalizar, progressoPorCategoria, type ClasseContagem, type Contagem, concluida, detalheContagem, type LinhaDetalhe, porCategoria, escopo, finalizarRodada, fmtQ, type Inventario, itensDaRodada, motivo, type Produto,
   percentualContagem, percentualGeral, proximoCodigo, quantidades, rotuloInv, reabrir, relatorio, resultadoCsv, resumoRodada, type Rodada, ROTULO_CLASSE, ROTULO_RODADA,
-  rodadaAtual, situacaoNaRodada, type StatusRodada, uid, alternarPausa, fmtDuracao, inicioContagem, pausaAberta, tempoPausado,
+  rodadaAtual, situacaoNaRodada, type StatusRodada, uid, alternarPausa, fmtDuracao, inicioContagem, pausaAberta, tempoPausado, consolidar, type ResumoInventario,
 } from './model';
 import {
   apagarCopiaLocal, associarEan, basesCol, escolherClasse, useClassesEscolhidas, carregarErp, limparCopiasAntigas, salvarNoServidor, coletasDe, contagensCol, enviarResultadoErp, escolherArquivoErp, gravarBarras, idDispositivo, indiceLeitura, itensDoCodigo, inventariosCol, registrarLeitura, statusErp, useColeta, useColetas, useProdutos,
@@ -681,7 +681,14 @@ function InventarioTela({ inv, dados, nav }: { inv: Inventario; dados: Dados; na
     const abertas = contagens.filter(x => !concluida(x)).length;
     confirmAction('Finalizar inventário?', `${abertas ? `${abertas} contagem(ns) ainda não foram finalizadas; os itens entram com a última quantidade coletada. ` : ''}O inventário é encerrado, as coletas são salvas no servidor e a cópia do arquivo carregado (PDF de saldos) é apagada deste aparelho. O relatório fica disponível aqui e no painel web.`, 'Finalizar', () => {
       void (async () => {
-        inventariosCol.put({ ...inv, status: 'encerrado', encerrado_em: new Date().toISOString() });
+        // Resumo para o Mapa de Risco (critério Produtos): eficiência e faltas/sobras a custo.
+        let resumo: ResumoInventario | null = null;
+        if (produtos) {
+          const rel = relatorio(produtos, contagens, col.list);
+          const tot = consolidar('Total', rel.linhas);
+          resumo = { itens: tot.itens, divergentes: rel.divergentes, eficiencia: tot.eficiencia, acuracia: tot.acuracia, faltas_rs: rel.temCusto ? rel.custo.faltas : null, sobras_rs: rel.temCusto ? rel.custo.sobras : null, resultado_rs: rel.temCusto ? rel.custo.resultado : null };
+        }
+        inventariosCol.put({ ...inv, status: 'encerrado', encerrado_em: new Date().toISOString(), resumo });
         const pendentes = await salvarNoServidor(inv.id);
         await apagarCopiaLocal(inv.id);
         notify(pendentes ? 'Inventário finalizado · envio pendente' : 'Inventário finalizado',

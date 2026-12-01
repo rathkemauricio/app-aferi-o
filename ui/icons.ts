@@ -6,6 +6,7 @@ import type { Icon } from 'phosphor-react-native';
 export type { Icon, IconProps } from 'phosphor-react-native';
 
 export const ResetIcon: Icon = require('phosphor-react-native/src/icons/ArrowCounterClockwise').ArrowCounterClockwiseIcon;
+export const SkipForwardIcon: Icon = require('phosphor-react-native/src/icons/SkipForward').SkipForwardIcon;
 export const ArrowLeftIcon: Icon = require('phosphor-react-native/src/icons/ArrowLeft').ArrowLeftIcon;
 export const CaretRightIcon: Icon = require('phosphor-react-native/src/icons/CaretRight').CaretRightIcon;
 export const CheckIcon: Icon = require('phosphor-react-native/src/icons/Check').CheckIcon;

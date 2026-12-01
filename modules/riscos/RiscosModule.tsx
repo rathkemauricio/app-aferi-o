@@ -10,6 +10,8 @@ import { space } from '../../ui/theme';
 import { Carregando } from '../../ui/carregando';
 import { BotaoVoltar } from '../../ui/voltar';
 import AgendaTab from './AgendaTab';
+import AvaliacoesTab from './AvaliacoesTab';
+import { useFontesRisco, useIntegracaoAutomatica } from './avaliacoes';
 import DestaqueTab from './DestaqueTab';
 import HistTab from './HistTab';
 import MapaTab from './MapaTab';
@@ -21,6 +23,7 @@ import { useEstilos } from './ui';
 const SESSAO = 'nevoeiro.riscos.aba.v1';
 const ABAS = [
   { id: 'mapa', rotulo: 'Mapa de Risco' },
+  { id: 'aval', rotulo: 'Avaliações' },
   { id: 'agenda', rotulo: 'Agenda' },
   { id: 'prod', rotulo: 'Produtividade' },
   { id: 'plan', rotulo: 'Planejamento' },
@@ -33,6 +36,9 @@ export default function RiscosModule() {
   const router = useRouter();
   const { s, t, colors } = useEstilos();
   const d = useRiscos();
+  // Integração: auditorias, contagens, tanques e aferições alimentam o mapa (automático a cada auditoria concluída).
+  const fr = useFontesRisco(d.filiais);
+  useIntegracaoAutomatica(d.unidades, d.filiais, fr.fontes, d.loaded && fr.prontas && fr.sincronizadas, true);
   const [aba, setAba] = useState<Aba>('mapa');
   const [pronta, setPronta] = useState(false);
 
@@ -73,6 +79,7 @@ export default function RiscosModule() {
       </View>
       {!d.loaded || !pronta ? <Carregando texto="Carregando o Mapa de Risco…" />
         : aba === 'mapa' ? <MapaTab d={d} />
+        : aba === 'aval' ? <AvaliacoesTab d={d} fontes={fr.fontes} />
         : aba === 'agenda' ? <AgendaTab d={d} />
         : aba === 'prod' ? <ProdTab d={d} />
         : aba === 'plan' ? <PlanTab d={d} />

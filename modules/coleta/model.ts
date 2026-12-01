@@ -30,6 +30,11 @@ export type Inventario = SyncRow & {
   saldo_em?: string | null;
   /** Itens com saldo sem nenhum código de barras na base da filial. */
   sem_barras?: number;
+  /**
+   * Resultado gravado ao finalizar (eficiência, acurácia e R$ a custo): alimenta o critério Produtos do Mapa de Risco
+   * sem precisar baixar o arquivo de saldos de novo.
+   */
+  resumo?: ResumoInventario | null;
   /** Códigos de barra ligados a itens durante a coleta: { "<código de barras>": "<código interno>" }. */
   eans_extra?: Record<string, string>;
   /** Quem abriu: a auditoria (só a auditoria vê) ou a própria filial pela conta da filial (a filial e a auditoria veem). O banco define. */
@@ -55,6 +60,7 @@ export type Contagem = SyncRow & {
   criado_por_nome?: string | null;
   criado_em?: string | null;
 };
+export type ResumoInventario = { itens: number; divergentes: number; eficiencia: number | null; acuracia: number | null; faltas_rs: number | null; sobras_rs: number | null; resultado_rs: number | null };
 /** Intervalo de pausa: de quando até quando (null = ainda pausada) e quem pausou. */
 export type Pausa = { de: string; ate: string | null; por?: string | null };
 
