@@ -33,6 +33,15 @@ const sessionStorageAdapter = {
   },
 };
 
+/**
+ * Cliente avulso, sem guardar sessão: confere a senha de alguém sem mexer no login do app (ex.: excluir a conta).
+ * O login feito aqui não dispara a troca de conta da casca nem a sincronização.
+ */
+export function clienteAvulso() {
+  if (!isSupabaseConfigured) return null;
+  return createClient(url!, key!, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'easyaudit-avulso' } });
+}
+
 export const supabase = isSupabaseConfigured
   ? createClient(url!, key!, {
       auth: {

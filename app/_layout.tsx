@@ -27,7 +27,8 @@ if (Platform.OS === 'web' && typeof document !== 'undefined') {
  * Casca do app com rotas protegidas:
  * - sem sessão: o site (/inicio, /como-funciona, /comecar) e /login (e /redefinir-senha, aberta pelo link do e-mail);
  * - com sessão, conta não liberada: /aguardando;
- * - conta liberada: área (app) com a central e os módulos.
+ * - conta liberada: área (app) com a central e os módulos;
+ * - sempre: /excluir-conta (exclusão da conta, com ou sem sessão).
  * Sem servidor configurado não há "modo local": a tela fica bloqueada (é preciso saber quem faz cada atividade).
  */
 function Shell() {
@@ -61,6 +62,8 @@ function Shell() {
         <Stack.Screen name="login" />
       </Stack.Protected>
       <Stack.Screen name="redefinir-senha" />
+      {/* Exclusão da conta: aberta pelo app (Minha conta) e pelo link na web, com ou sem sessão (exigência da Play). */}
+      <Stack.Screen name="excluir-conta" />
     </Stack>
   </>;
 }

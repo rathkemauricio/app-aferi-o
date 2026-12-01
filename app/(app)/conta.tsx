@@ -118,6 +118,11 @@ export default function ContaScreen() {
           <View style={{ gap: space.sm, marginTop: space.sm }}>
             <Button title="Entrar com outra conta" variant="secondary" icon={UserCircleIcon} onPress={() => confirmAction('Trocar de conta?', 'Você sai desta conta e volta para a tela de login. Registros ainda não enviados continuam salvos neste aparelho.', 'Trocar', () => void signOut())} />
             <Button title="Sair" variant="danger" icon={SignOutIcon} onPress={() => confirmAction('Sair da conta?', 'Você volta para a tela de login.', 'Sair', () => void signOut())} />
+            {/* Exigência da Google Play: excluir a conta de dentro do app (a mesma página do link na web). */}
+            <Pressable onPress={() => router.push('/excluir-conta')} accessibilityRole="link" hitSlop={8} style={{ alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: space.sm, marginTop: space.xs }}>
+              <TrashIcon size={15} color={colors.danger} />
+              <Text style={{ color: colors.danger, fontSize: 13.5, fontWeight: '700' }}>Excluir minha conta</Text>
+            </Pressable>
           </View>
         ) : null}
         <Text style={[t.caption, { textAlign: 'center', marginTop: space.md }]}>{rotuloVersao}</Text>
