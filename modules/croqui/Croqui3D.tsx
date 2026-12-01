@@ -2,12 +2,12 @@ import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, type GestureResponderEvent, type LayoutChangeEvent, PanResponder, Platform, Pressable, Text, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
-import { BANDEIRAS } from '../../lib/data';
 import { useCatalogoCroqui } from './Canvas';
 import { type Caixa, cameraPadrao, carroSvg, cena3d, cruzaCaixa, dentro, INCL_MAX, INCL_MIN, INCL_PADRAO, mangueiraSvg, moldura, projecao, type Pt, recorteSvg, svgCom, type Tela, type Vista } from './iso';
 import { type Item, T } from './model';
 import { bicoDaVisita, type Chave, planejarMovimento } from './movimento';
 import { ligacoesDosBicos, subsoloSvg } from './subsolo';
+import { PELES, uniforme } from './uniformes';
 
 /*
  * Croqui em 3D (maquete) com câmera livre: arrastar gira 360° em volta do posto e inclina (puxando para cima a câmera
@@ -20,19 +20,6 @@ import { ligacoesDosBicos, subsoloSvg } from './subsolo';
  * · carros e frentistas · terra translúcida, tanques, fios e fluxo · etiquetas · baloes. Só visualização.
  */
 
-/** Uniforme por bandeira (camisa, detalhes do boné e da faixa, calça). As demais usam as cores da bandeira. */
-const UNIFORMES: Record<string, { camisa: string; detalhe: string; calca: string }> = {
-  ipiranga: { camisa: '#0b4ea2', detalhe: '#ffcc00', calca: '#1c2b4a' },
-  shell: { camisa: '#dd1d21', detalhe: '#ffd500', calca: '#2b2d33' },
-  petrobras: { camisa: '#009b3a', detalhe: '#ffd500', calca: '#1f3b2c' },
-};
-function uniforme(bandeira: string) {
-  const u = UNIFORMES[bandeira];
-  if (u) return u;
-  const b = BANDEIRAS[bandeira] ?? BANDEIRAS.branca ?? { c: '#6b7280', tc: '#ffffff' };
-  return { camisa: b.c, detalhe: b.tc, calca: '#2f3640' };
-}
-const PELES = ['#f1c27d', '#c68642', '#8d5524', '#e0ac69', '#ffdbac'];
 const nativo = Platform.OS !== 'web';
 /** Proporção do quadro (a da câmera padrão); a maquete se ajusta dentro dele em qualquer ângulo. */
 const ASPECTO = (() => { const m = moldura(projecao(cameraPadrao())); return m.w / m.h; })();

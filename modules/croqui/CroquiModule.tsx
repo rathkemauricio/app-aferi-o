@@ -15,7 +15,7 @@ import { Button, Card, ChoiceChips, confirmAction, EmptyState, Field, IconButton
 import { createTypography, pageMaxWidth, radius, space, ThemeContext, type ThemeColors } from '../../ui/theme';
 import { BotaoVoltar } from '../../ui/voltar';
 import { CroquiCanvas, IconeElemento, type Movimento, useCatalogoCroqui } from './Canvas';
-import { Croqui3D } from './Croqui3D';
+import { Maquete3D } from './Maquete3D';
 import type { Vista } from './iso';
 import { tanquesCol } from '../tanques/cadastro';
 import {
@@ -213,7 +213,7 @@ export default function CroquiModule() {
               action={{ label: 'Começar a desenhar', icon: PencilSimpleIcon, onPress: () => setEditando(true) }} />
           ) : (
             !editando && ver3d
-              ? <Croqui3D items={items} bandeira={filial.bandeira} mostrarNomes={nomes} vista={giro} fundo={paleta.ground} zoom={zoom} onZoom={setZoom} onDragChange={setArrastando} />
+              ? <Maquete3D items={items} bandeira={filial.bandeira} mostrarNomes={nomes} vista={giro} fundo={paleta.ground} zoom={zoom} onZoom={setZoom} onDragChange={setArrastando} />
               : <CroquiCanvas items={items} bandeira={filial.bandeira} mostrarNomes={nomes} paleta={paleta} editavel={editando} selecionado={sel}
                 zoom={zoom} passo={passo} onSelect={setSel} onDragChange={setArrastando} onMove={aplicarMovimentos} />
           )}
@@ -382,7 +382,7 @@ export default function CroquiModule() {
             </View>
             <ScrollView contentContainerStyle={{ padding: space.sm }} scrollEnabled={!arrastando}>
               {!editando && ver3d
-                ? <Croqui3D items={items} bandeira={filial.bandeira} mostrarNomes={nomes} vista={giro} fundo={paleta.ground} zoom={zoom} onZoom={setZoom} onDragChange={setArrastando} />
+                ? <Maquete3D items={items} bandeira={filial.bandeira} mostrarNomes={nomes} vista={giro} fundo={paleta.ground} zoom={zoom} onZoom={setZoom} onDragChange={setArrastando} />
                 : <CroquiCanvas items={items} bandeira={filial.bandeira} mostrarNomes={nomes} paleta={paleta} editavel={editando} selecionado={sel}
                   zoom={zoom} passo={passo} onSelect={setSel} onDragChange={setArrastando} onMove={aplicarMovimentos} />}
             </ScrollView>
