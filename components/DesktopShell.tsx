@@ -1,4 +1,5 @@
 import { usePathname, useRouter, type Href } from 'expo-router';
+import { Sino } from './Sino';
 import { Fragment, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, FadeInLeft, interpolateColor, type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
@@ -203,6 +204,7 @@ export function DesktopShell({ children }: { children: ReactNode }) {
 
         <View style={styles.sidebarFooter}>
           <View style={[styles.footerActions, compact && styles.footerActionsCompact]}>
+            <Sino cor={p.suave} fundoAtivo={p.hover} />
             <BotaoLateral icon={mode === 'dark' ? SunIcon : MoonIcon} label={mode === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro'} onPress={toggleTheme} p={p} />
             {isSupabaseConfigured && userEmail ? <BotaoLateral icon={SignOutIcon} label="Sair da conta" p={p}
               onPress={() => confirmAction('Sair da conta?', 'Você volta para a tela de login. Registros ainda não enviados continuam salvos neste aparelho.', 'Sair', () => void signOut())} /> : null}

@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DesktopShell } from '../../components/DesktopShell';
 import { TrocarRede } from '../../components/TrocarRede';
 import { useAuth } from '../../lib/auth';
+import { useCentralDeAvisos } from '../../lib/notificacoes';
 import { acompanhando, usePresenca } from '../../lib/presenca';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { flushAll, setAvisoSomenteLeitura, setSyncEnabled, syncAll } from '../../lib/sync';
@@ -16,7 +17,11 @@ import { ThemeContext } from '../../ui/theme';
 export default function AppLayout() {
   const { colors } = useContext(ThemeContext);
   const pathname = usePathname();
+  const { userId } = useAuth();
   usePresenca(pathname);
+  // Central de avisos: aviso novo chega ao vivo e aparece também como aviso rápido (fora da tela Avisos).
+  const naTelaDeAvisos = pathname === '/avisos';
+  useCentralDeAvisos(userId, a => { if (!naTelaDeAvisos) notify(a.titulo, a.corpo, { tom: 'info' }); });
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     setSyncEnabled(true);

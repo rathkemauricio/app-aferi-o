@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { Sino } from '../../components/Sino';
 import { useContext, useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTela } from '../../ui/zoom';
@@ -109,6 +110,7 @@ export default function ModuleLauncher() {
           <Text style={s.brandName}>EasyAudit</Text>
           <Text style={s.brandSub}>Central de módulos</Text>
         </View>
+        {isSupabaseConfigured && userEmail ? <Sino cor={colors.textMuted} caixa={36} tamanho={20} fundoAtivo={colors.neutralSoft} /> : null}
         <IconButton icon={mode === 'dark' ? SunIcon : MoonIcon} label={mode === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro'} onPress={toggleTheme} />
         <Pressable onPress={() => router.push('/conta')} accessibilityRole="button" accessibilityLabel="Minha conta" hitSlop={6}>
           <Avatar uri={avatar} nome={nome || userEmail} size={36} />

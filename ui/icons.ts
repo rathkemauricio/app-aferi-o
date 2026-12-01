@@ -125,3 +125,4 @@ export const ListNumbersIcon: Icon = require('phosphor-react-native/src/icons/Li
 export const ChartLineUpIcon: Icon = require('phosphor-react-native/src/icons/ChartLineUp').ChartLineUpIcon;
 export const TrendDownIcon: Icon = require('phosphor-react-native/src/icons/TrendDown').TrendDownIcon;
 export const GlobeIcon: Icon = require('phosphor-react-native/src/icons/Globe').GlobeIcon;
+export const BellIcon: Icon = require('phosphor-react-native/src/icons/Bell').BellIcon;
