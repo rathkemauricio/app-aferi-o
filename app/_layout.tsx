@@ -61,6 +61,8 @@ function Shell() {
         <Stack.Screen name="login" />
       </Stack.Protected>
       <Stack.Screen name="redefinir-senha" />
+      {/* Pública com ou sem login: endereço de exclusão de conta exigido pela Play Store. */}
+      <Stack.Screen name="excluir-conta" />
     </Stack>
   </>;
 }

@@ -1,9 +1,10 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
+import { ExcluirContaSheet } from '../components/ExcluirConta';
 import { useAuth } from '../lib/auth';
 import { enviarEmail } from '../lib/email';
 import { supabase } from '../lib/supabase';
-import { BuildingsIcon, CheckIcon, EnvelopeIcon, LockSimpleIcon, MagnifyingGlassIcon, ResetIcon, SignOutIcon, StorefrontIcon, type Icon } from '../ui/icons';
+import { BuildingsIcon, CheckIcon, EnvelopeIcon, LockSimpleIcon, MagnifyingGlassIcon, ResetIcon, SignOutIcon, StorefrontIcon, TrashIcon, type Icon } from '../ui/icons';
 import { Button, Card, confirmAction, Field, IconTile, notify } from '../ui/kit';
 import { createTypography, radius, space, ThemeContext } from '../ui/theme';
 
@@ -47,6 +48,7 @@ export default function AguardandoRoute() {
   const [enviando, setEnviando] = useState(false);
   /** Com pedido aberto, a pessoa está escolhendo outra rede (o pedido atual é cancelado quando ela pedir a nova). */
   const [trocando, setTrocando] = useState(false);
+  const [excluir, setExcluir] = useState(false);
 
   // Conta de uma empresa: avisa os administradores dela por e-mail (o servidor só envia uma vez por conta).
   useEffect(() => { if (empresa?.status === 'ativa') void enviarEmail({ acao: 'conta_pendente' }); }, [empresa?.status]);
@@ -106,7 +108,9 @@ export default function AguardandoRoute() {
       <View style={{ width: '100%', maxWidth: 440, gap: 8, marginTop: 4 }}>
         <Button title={verificando ? 'Verificando…' : 'Verificar novamente'} icon={ResetIcon} variant="secondary" disabled={verificando} onPress={verificar} />
         <Button title="Entrar com outra conta" icon={SignOutIcon} variant="ghost" onPress={() => void signOut()} />
+        <Button title="Excluir minha conta" icon={TrashIcon} variant="ghost" size="sm" onPress={() => setExcluir(true)} />
       </View>
+      {excluir && <ExcluirContaSheet onClose={() => setExcluir(false)} />}
     </ScrollView>
   );
 

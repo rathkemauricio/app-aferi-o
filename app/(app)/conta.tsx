@@ -4,6 +4,7 @@ import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { traduzirErro } from '../../components/AuthScreen';
 import { Avatar, escolherFoto } from '../../components/Avatar';
+import { ExcluirContaSheet } from '../../components/ExcluirConta';
 import { URL_WEB } from '../../lib/acesso';
 import { useAuth } from '../../lib/auth';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
@@ -28,6 +29,7 @@ export default function ContaScreen() {
   const [salvando, setSalvando] = useState(false);
   const [foto, setFoto] = useState(false);
   const [novoEmail, setNovoEmail] = useState<string | null>(null);
+  const [excluir, setExcluir] = useState(false);
   useEffect(() => { setNomeEdit(nome); }, [nome]);
 
   const salvarPerfil = async (n: string, a: string | null) => {
@@ -118,6 +120,7 @@ export default function ContaScreen() {
           <View style={{ gap: space.sm, marginTop: space.sm }}>
             <Button title="Entrar com outra conta" variant="secondary" icon={UserCircleIcon} onPress={() => confirmAction('Trocar de conta?', 'Você sai desta conta e volta para a tela de login. Registros ainda não enviados continuam salvos neste aparelho.', 'Trocar', () => void signOut())} />
             <Button title="Sair" variant="danger" icon={SignOutIcon} onPress={() => confirmAction('Sair da conta?', 'Você volta para a tela de login.', 'Sair', () => void signOut())} />
+            <Button title="Excluir minha conta" variant="ghost" icon={TrashIcon} onPress={() => setExcluir(true)} />
           </View>
         ) : null}
         <Text style={[t.caption, { textAlign: 'center', marginTop: space.md }]}>{rotuloVersao}</Text>
@@ -133,6 +136,8 @@ export default function ContaScreen() {
           <Text style={t.caption}>A foto é reduzida para uma miniatura antes de ser salva.</Text>
         </Sheet>
       )}
+
+      {excluir && <ExcluirContaSheet onClose={() => setExcluir(false)} />}
 
       {novoEmail !== null && (
         <Sheet title="Alterar e-mail" onClose={() => setNovoEmail(null)}
