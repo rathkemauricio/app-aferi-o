@@ -6,9 +6,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
-import { BORDA, TERRA } from '../iso';
+import { TERRA } from '../iso';
 import type { Item } from '../model';
-import { VH, VW } from '../model';
+import { azimuteDa, ceu, distanciaDeEncaixe, FOV, luzDoTema, POLAR_MAX, POLAR_MIN, POLAR_PADRAO, suave } from './camera';
 import { type Maquete, montarMaquete } from './cena';
 
 /*
@@ -36,32 +36,6 @@ export type Motor = {
   tema: (noite: boolean) => void;
   destruir: () => void;
 };
-
-/** Céu de fundo: degradê radial com vinheta (pintado uma vez por tema). */
-function ceu(noite: boolean) {
-  const c = document.createElement('canvas');
-  c.width = 512; c.height = 512;
-  const g = c.getContext('2d')!;
-  const gr = g.createRadialGradient(256, 150, 20, 256, 300, 420);
-  if (noite) { gr.addColorStop(0, '#1c2723'); gr.addColorStop(0.55, '#0e1513'); gr.addColorStop(1, '#050807'); }
-  else { gr.addColorStop(0, '#fbfaf6'); gr.addColorStop(0.6, '#eef0ea'); gr.addColorStop(1, '#dde2d8'); }
-  g.fillStyle = gr; g.fillRect(0, 0, 512, 512);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-const FOV = 28;
-const POLAR_PADRAO = THREE.MathUtils.degToRad(54);
-const azimuteDa = (v: number) => THREE.MathUtils.degToRad(45 + 90 * v);
-const suave = (u: number) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
-
-/** Distância para a maquete inteira caber no quadro (lado mais apertado). */
-function distanciaDeEncaixe(aspecto: number) {
-  const R = Math.hypot((VW + 2 * BORDA) / 2, (VH + 2 * BORDA) / 2) * 0.62;
-  const v = THREE.MathUtils.degToRad(FOV) / 2, h = Math.atan(Math.tan(v) * aspecto);
-  return R / Math.tan(Math.min(v, h));
-}
 
 export function criarMotor(host: HTMLElement, cb: Callbacks, reduzir: boolean): Motor {
   // ---------- Renderizador e camadas ----------
@@ -109,11 +83,12 @@ export function criarMotor(host: HTMLElement, cb: Callbacks, reduzir: boolean): 
   const fundos = { dia: ceu(false), noite: ceu(true) };
   const aplicarTema = () => {
     cena.background = noite ? fundos.noite : fundos.dia;
-    cena.fog = noite ? new THREE.FogExp2('#070b0a', 0.00028) : null;
-    ceuLuz.color.set(noite ? '#33465a' : '#eef4ff'); ceuLuz.groundColor.set(noite ? '#0d110e' : '#c2b08c'); ceuLuz.intensity = noite ? 0.36 : 0.95;
-    sol.color.set(noite ? '#9fb6d8' : '#fff2dc'); sol.intensity = noite ? 0.55 : 2.8;
-    cena.environmentIntensity = noite ? 0.12 : 0.36;
-    renderer.toneMappingExposure = noite ? 1.0 : 0.98;
+    const l = luzDoTema(noite);
+    cena.fog = l.neblina;
+    ceuLuz.color.set(l.ceu); ceuLuz.groundColor.set(l.chao); ceuLuz.intensity = l.ceuInt;
+    sol.color.set(l.sol); sol.intensity = l.solInt;
+    cena.environmentIntensity = l.ambiente;
+    renderer.toneMappingExposure = l.exposicao;
     maquete?.tema(noite);
     objetosRotulo.forEach(r => { const el = r.obj.element.querySelector<HTMLElement>('[data-pilula]'); if (el) pintarPilula(el); });
     sujo = 2;
@@ -124,8 +99,8 @@ export function criarMotor(host: HTMLElement, cb: Callbacks, reduzir: boolean): 
   const controles = new OrbitControls(camera, canvas);
   controles.target.copy(alvo);
   controles.enableDamping = true; controles.dampingFactor = 0.08;
-  controles.minPolarAngle = THREE.MathUtils.degToRad(12);
-  controles.maxPolarAngle = THREE.MathUtils.degToRad(82);
+  controles.minPolarAngle = POLAR_MIN;
+  controles.maxPolarAngle = POLAR_MAX;
   controles.screenSpacePanning = false; // move rente ao chão
   controles.zoomToCursor = true;
   controles.rotateSpeed = 0.7;

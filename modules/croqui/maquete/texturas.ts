@@ -1,18 +1,15 @@
 import * as THREE from 'three';
+import { type Imagem, type Pinta, pintar } from './tela';
+
+export { carregarImagem } from './tela';
 
 /*
- * Texturas da maquete, pintadas em canvas (nada baixado da internet). Sorteio com semente: a maquete sai igual a cada
+ * Texturas da maquete, pintadas em canvas (web) ou Skia (celular) (nada baixado da internet). Sorteio com semente: a maquete sai igual a cada
  * abertura. Cores em sRGB; o que é dado (faixas do fluxo) também, porque só multiplica a cor do material.
  */
 
-type Pinta = (g: CanvasRenderingContext2D, w: number, h: number) => void;
-
-function tela(w: number, h: number, pinta: Pinta) {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  pinta(c.getContext('2d')!, w, h);
-  return c;
-}
+/** Pinta na tela da plataforma (canvas na web, Skia no celular). */
+const tela = (w: number, h: number, pinta: Pinta) => pintar(w, h, pinta);
 
 /** Sorteio com semente (gerador congruencial). */
 function sorteio(semente: number) {
@@ -41,8 +38,7 @@ function manchas(g: CanvasRenderingContext2D, w: number, h: number, n: number, c
   }
 }
 
-function textura(c: HTMLCanvasElement, repetir = true) {
-  const t = new THREE.CanvasTexture(c);
+function textura(t: THREE.Texture, repetir = true) {
   t.colorSpace = THREE.SRGBColorSpace;
   if (repetir) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.anisotropy = 8;
@@ -137,25 +133,17 @@ export const visor = () => textura(tela(128, 48, (g, w, h) => {
   g.fillStyle = '#a9c3e8'; g.font = '700 16px monospace'; g.fillText('00,000', w - 10, h * 0.74);
 }), false);
 
-/** Carrega uma imagem (logotipo da bandeira, data URL). Sem imagem: null. */
-export const carregarImagem = (src?: string | null) => new Promise<HTMLImageElement | null>(res => {
-  if (!src) { res(null); return; }
-  const i = new Image();
-  i.onload = () => res(i); i.onerror = () => res(null);
-  i.src = src;
-});
-
 /** Desenha o logotipo centrado e contido num retângulo. */
-function logoContido(g: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number) {
+function logoContido(g: CanvasRenderingContext2D, img: Imagem, x: number, y: number, w: number, h: number) {
   const k = Math.min(w / img.width, h / img.height), lw = img.width * k, lh = img.height * k;
-  g.drawImage(img, x + (w - lw) / 2, y + (h - lh) / 2, lw, lh);
+  g.drawImage(img as CanvasImageSource, x + (w - lw) / 2, y + (h - lh) / 2, lw, lh);
 }
 
 /**
  * Testeira da cobertura: faixa na cor da bandeira. Com logotipo, uma placa branca com o logo a cada trecho;
  * sem logotipo, o nome da bandeira. `comp` e `alt` em unidades do croqui (define a proporção).
  */
-export function testeira(comp: number, alt: number, cor: string, corTexto: string, nome: string, logo: HTMLImageElement | null) {
+export function testeira(comp: number, alt: number, cor: string, corTexto: string, nome: string, logo: Imagem | null) {
   const H = 64, W = Math.max(64, Math.min(2048, Math.round((comp / alt) * H)));
   return textura(tela(W, H, (g, w, h) => {
     g.fillStyle = cor; g.fillRect(0, 0, w, h);
@@ -176,7 +164,7 @@ export function testeira(comp: number, alt: number, cor: string, corTexto: strin
 }
 
 /** Totem de preços: bandeira no alto e a lista de combustíveis da filial (cor e nome), sem preços inventados. */
-export function placaTotem(cor: string, corTexto: string, nome: string, logo: HTMLImageElement | null, combustiveis: { nome: string; cor: string }[]) {
+export function placaTotem(cor: string, corTexto: string, nome: string, logo: Imagem | null, combustiveis: { nome: string; cor: string }[]) {
   return textura(tela(256, 512, (g, w, h) => {
     g.fillStyle = cor; g.fillRect(0, 0, w, h);
     // cabeça com a marca
