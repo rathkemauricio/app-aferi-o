@@ -187,6 +187,16 @@ export default function ConfiguracoesScreen() {
             : <Text style={t.caption}>Painel web: sempre na versão mais recente ao recarregar a página ({VERSAO}).</Text>}
         </Card>
 
+        <SectionHeader title="Privacidade e termos" />
+        <Card>
+          {linha('Política de Privacidade', 'Quais dados o EasyAudit usa, com quem compartilha e os seus direitos.',
+            <Button title="Abrir" size="sm" variant="secondary" onPress={() => router.push('/privacidade')} />)}
+          {linha('Termos de Uso', 'As regras de uso do app e do painel.',
+            <Button title="Abrir" size="sm" variant="secondary" onPress={() => router.push('/termos')} />)}
+          {linha('Excluir minha conta', 'Apaga o seu login e os seus dados pessoais.',
+            <Button title="Abrir" size="sm" variant="secondary" onPress={() => router.push('/excluir-conta')} />)}
+        </Card>
+
         <Button title="Restaurar padrões deste aparelho" variant="secondary" onPress={() => confirmAction('Restaurar padrões?', 'Sons, teclado, confirmação, filial e tipo voltam ao padrão. Tema e tamanho de fontes também.', 'Restaurar', () => { restaurarPadrao(); setPreferenciaTema('light'); setEscala(1); })} />
         <Text style={[t.caption, { textAlign: 'center' }]}>Padrão: coleta simples, sons ligados, teclado desligado, confirmar acima de {PADRAO.confirmarAcima}, tipo completo.</Text>
       </ScrollView>

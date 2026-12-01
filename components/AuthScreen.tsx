@@ -1,3 +1,4 @@
+import { type Href, useRouter } from 'expo-router';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -153,6 +154,17 @@ export function AuthInput({ label, leading, secure = false, invalid = false, ...
         </Animated.View>
       </View>
     </View>
+  );
+}
+
+/* ---------- Termos e privacidade (login e criar conta) ---------- */
+function AvisoLegal({ acao }: { acao: string }) {
+  const router = useRouter();
+  const link = (texto: string, rota: Href) => <Text accessibilityRole="link" style={{ color: C.accent, fontWeight: '700' }} onPress={() => router.push(rota)}>{texto}</Text>;
+  return (
+    <Text style={{ color: C.faint, fontSize: 12, lineHeight: 17, textAlign: 'center', marginTop: 12 }}>
+      Ao {acao}, você concorda com os {link('Termos de Uso', '/termos')} e a {link('Política de Privacidade', '/privacidade')}.
+    </Text>
   );
 }
 
@@ -589,6 +601,8 @@ export default function AuthScreen() {
         <Animated.View entering={next()}>
           <PrimaryButton label={botao} onPress={() => void submit()} disabled={!ativo || !canSubmit} busy={ativo && busy} />
         </Animated.View>
+
+        {md !== 'forgot' && <AvisoLegal acao={md === 'signup' ? 'criar a conta' : 'entrar'} />}
 
         {md === 'forgot' && (
           <Animated.View entering={next()} style={s.centerLink}>

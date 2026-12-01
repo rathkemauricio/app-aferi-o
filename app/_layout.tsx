@@ -64,6 +64,9 @@ function Shell() {
       <Stack.Screen name="redefinir-senha" />
       {/* Exclusão da conta: aberta pelo app (Minha conta) e pelo link na web, com ou sem sessão (exigência da Play). */}
       <Stack.Screen name="excluir-conta" />
+      {/* Política de Privacidade e Termos de Uso: site, login, cadastro e Configurações do app. */}
+      <Stack.Screen name="privacidade" />
+      <Stack.Screen name="termos" />
     </Stack>
   </>;
 }

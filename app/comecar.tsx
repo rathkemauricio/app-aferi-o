@@ -117,6 +117,11 @@ function Formulario() {
               </View>
             ) : null}
             <BotaoSite titulo={enviando ? 'Enviando…' : 'Cadastrar e continuar'} grande disabled={enviando} onPress={() => void enviar()} style={{ marginTop: 6 }} />
+            <Text style={s.apoio}>
+              Ao cadastrar, você concorda com os{' '}
+              <Text accessibilityRole="link" style={{ color: colors.accentText, fontWeight: '700' }} onPress={() => router.push('/termos')}>Termos de Uso</Text> e a{' '}
+              <Text accessibilityRole="link" style={{ color: colors.accentText, fontWeight: '700' }} onPress={() => router.push('/privacidade')}>Política de Privacidade</Text>.
+            </Text>
             <Pressable accessibilityRole="link" onPress={() => router.push('/login')}>
               <Text style={s.apoio}>Já tem conta? <Text style={{ color: colors.accentText, fontWeight: '700' }}>Entrar</Text></Text>
             </Pressable>

@@ -186,7 +186,7 @@ export function SiteFooter() {
       <Faixa style={st.rodapeLinha}>
         <Marca />
         <View style={{ flex: 1 }} />
-        {([['Como funciona', ROTA_ENTENDER], ['Entrar', '/login' as Href], ['Excluir conta', '/excluir-conta' as Href]] as const).map(([rotulo, rota]) => (
+        {([['Como funciona', ROTA_ENTENDER], ['Entrar', '/login' as Href], ['Privacidade', '/privacidade' as Href], ['Termos', '/termos' as Href], ['Excluir conta', '/excluir-conta' as Href]] as const).map(([rotulo, rota]) => (
           <Pressable key={rotulo} accessibilityRole="link" onPress={() => router.push(rota)} style={st.rodapeAlvo}>
             {(estado: PressableStateCallbackType) => <Text style={[st.rodapeLink, (estado as { hovered?: boolean }).hovered && { color: SITE_CORES.text, textDecorationLine: 'underline' }]}>{rotulo}</Text>}
           </Pressable>
