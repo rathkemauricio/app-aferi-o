@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthInput, C, isStrongPassword, PasswordStrength, traduzirErro } from '../components/AuthScreen';
 import { supabase } from '../lib/supabase';
 import { Logo } from '../components/Logo';
+import { SiteTema } from '../components/site/SiteChrome';
 import { CheckCircleIcon, LockSimpleIcon, WarningCircleIcon } from '../ui/icons';
 
 type Fase = 'verificando' | 'pronto' | 'invalido' | 'concluido';
@@ -19,8 +20,13 @@ function parametros(url: string | null) {
   return out;
 }
 
-/** Tela aberta pelo link "Esqueci a senha": cria a sessão de recuperação e define a nova senha. */
+/** Na web, a mesma fonte do site e do login. */
 export default function RedefinirSenha() {
+  return <SiteTema><RedefinirSenhaTela /></SiteTema>;
+}
+
+/** Tela aberta pelo link "Esqueci a senha": cria a sessão de recuperação e define a nova senha. */
+function RedefinirSenhaTela() {
   const router = useRouter();
   // useLinkingURL (e não useURL): já começa com o ÚLTIMO link recebido. Com o app aberto, o link do e-mail
   // chega antes desta tela montar; o useURL só conhece o link que abriu o app e perdia os tokens.

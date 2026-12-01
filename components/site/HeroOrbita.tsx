@@ -2,8 +2,8 @@ import { useEffect } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import Animated, { cancelAnimation, Easing, type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { ArchiveIcon, BarcodeIcon, ClipboardTextIcon, GasPumpIcon, HourglassIcon, type Icon, RulerIcon, ShieldWarningIcon } from '../../ui/icons';
-import { Palco, useEmVista } from './motion';
-import { MODULOS_SITE, SITE_CORES } from './SiteChrome';
+import { dados, Palco, useEmVista } from './motion';
+import { MODULOS_SITE, SITE_CORES, TINTA_SUAVE, TIPO_D, TIPO_M } from './SiteChrome';
 
 // Visual da abertura (600 × 560 lógicos): um arco com os módulos do sistema girando devagar sobre ele e,
 // no centro, o print real da medição de tanques no celular. Fatos (sem números inventados) na lateral.
@@ -64,7 +64,7 @@ export function Fatos({ linha = false }: { linha?: boolean }) {
   return (
     <View style={[{ gap: linha ? 18 : 26 }, linha && { flexDirection: 'row', flexWrap: 'wrap' }]}>
       {FATOS.map(([grande, pequeno]) => (
-        <View key={grande} style={{ gap: 2, minWidth: linha ? 96 : undefined }}>
+        <View key={grande} {...dados({ entra: 'fato' })} style={{ gap: 2, minWidth: linha ? 96 : undefined }}>
           <Text style={st.fatoGrande}>{grande}</Text>
           <Text style={st.fatoPequeno}>{pequeno}</Text>
         </View>
@@ -74,8 +74,8 @@ export function Fatos({ linha = false }: { linha?: boolean }) {
 }
 
 const st = StyleSheet.create({
-  anel: { position: 'absolute', borderRadius: 999, borderWidth: 1.5, borderColor: '#dfe5ee' },
-  anelInterno: { position: 'absolute', borderRadius: 999, backgroundColor: '#eef2f7' },
+  anel: { position: 'absolute', borderRadius: 999, borderWidth: 1.5, borderColor: TINTA_SUAVE(0.1) },
+  anelInterno: { position: 'absolute', borderRadius: 999, backgroundColor: TINTA_SUAVE(0.045) },
   selo: {
     position: 'absolute', left: 0, top: 0, width: B, height: B, borderRadius: B / 2, backgroundColor: C.text, alignItems: 'center', justifyContent: 'center',
     shadowColor: '#0f1f3d', shadowOpacity: 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 6 },
@@ -85,6 +85,6 @@ const st = StyleSheet.create({
     shadowColor: '#0f1f3d', shadowOpacity: 0.22, shadowRadius: 30, shadowOffset: { width: 0, height: 18 },
   },
   tela: { flex: 1, width: '100%', borderRadius: 28 },
-  fatoGrande: { color: C.text, fontSize: 22, fontWeight: '800', letterSpacing: -0.5 },
-  fatoPequeno: { color: C.textMuted, fontSize: 13 },
+  fatoGrande: { ...TIPO_M.subtitulo, color: C.text },
+  fatoPequeno: { ...TIPO_D.apoio, color: C.textMuted },
 });

@@ -2,7 +2,9 @@ import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
 import { Image, type ImageSourcePropType, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Revela } from '../components/site/motion';
-import { BotaoSite, CTA_COMECAR, Faixa, MENTA, MODULOS_SITE, ROTA_COMECAR, SITE_CORES, SiteFooter, SiteNav, SiteTema, useSite } from '../components/site/SiteChrome';
+import { DicaArrastar, PrintArrastavel } from '../components/site/PrintArrastavel';
+import { ID_ROLAGEM, useRolagemEstavel } from '../components/site/rolagem';
+import { BotaoSite, CTA_COMECAR, Faixa, MENTA, MODULOS_SITE, ROTA_COMECAR, SITE_CORES, SiteFooter, SiteNav, SiteTema, TIPO_D, tipoSite, useSite } from '../components/site/SiteChrome';
 import { CheckIcon, XIcon } from '../ui/icons';
 
 const C = SITE_CORES;
@@ -49,11 +51,12 @@ function Pagina() {
   const { desktop, width } = useSite();
   const s = useMemo(() => estilos(desktop), [desktop]);
   const larguraCel = desktop ? 260 : Math.min(240, (width - 36 - 16) / 2);
+  useRolagemEstavel();
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <SiteNav />
-      <ScrollView>
+      <ScrollView nativeID={ID_ROLAGEM}>
         {/* Abertura */}
         <Faixa style={s.topo}>
           <Revela><Text style={s.h1} accessibilityRole="header">{'O EasyAudit é para a\nsua rede de postos?'}</Text></Revela>
@@ -92,9 +95,12 @@ function Pagina() {
           <Revela atraso={60}><Text style={s.corpo}>No painel web você cadastra os postos, importa as tabelas de arqueação dos tanques e convida cada pessoa por e-mail, escolhendo os módulos que ela vai usar.</Text></Revela>
           <Revela atraso={120} style={{ marginTop: 24 }}>
             <View style={s.janela}>
-              <View style={{ width: '100%', aspectRatio: 2160 / 1350 }}><Image source={require('../assets/site/painel-tanques.jpg')} style={st.preenche} resizeMode="cover"
-                accessibilityLabel="Painel web do EasyAudit: medições de uma unidade, com o resultado de cada uma, e os tanques cadastrados com a tabela de cada um" /></View>
+              <PrintArrastavel desktop={desktop} proporcao={2160 / 1350} larguraCelular={900} inicio={150} rotulo="Print do painel web">
+                <Image source={require('../assets/site/painel-tanques.jpg')} style={st.preenche} resizeMode="cover"
+                  accessibilityLabel="Painel web do EasyAudit: medições de uma unidade, com o resultado de cada uma, e os tanques cadastrados com a tabela de cada um" />
+              </PrintArrastavel>
             </View>
+            <DicaArrastar desktop={desktop} />
             <Text style={[s.legenda, { marginTop: 10 }]}>Painel web: medições da unidade e os tanques com a tabela de cada um. Dados de exemplo.</Text>
           </Revela>
         </Faixa>
@@ -121,9 +127,12 @@ function Pagina() {
           <Revela atraso={60}><Text style={s.corpo}>No fim da visita sai o relatório em PDF, pronto para enviar. O que ficou com observação ou não conformidade aparece separado.</Text></Revela>
           <Revela atraso={120} style={{ marginTop: 24 }}>
             <View style={s.folha}>
-              <View style={{ width: '100%', aspectRatio: 1684 / 810 }}><Image source={require('../assets/site/relatorio-afericao.jpg')} style={st.preenche} resizeMode="contain"
-                accessibilityLabel="Relatório de aferição em PDF: dados da visita, tabela por bico com conforme e observação, e a lista do que ficou pendente" /></View>
+              <PrintArrastavel desktop={desktop} proporcao={1684 / 810} larguraCelular={780} rotulo="Relatório de aferição em PDF">
+                <Image source={require('../assets/site/relatorio-afericao.jpg')} style={st.preenche} resizeMode="contain"
+                  accessibilityLabel="Relatório de aferição em PDF: dados da visita, tabela por bico com conforme e observação, e a lista do que ficou pendente" />
+              </PrintArrastavel>
             </View>
+            <DicaArrastar desktop={desktop} />
             <Text style={[s.legenda, { marginTop: 10 }]}>Relatório de aferição gerado pelo sistema. Dados de exemplo.</Text>
           </Revela>
         </Faixa>
@@ -177,32 +186,32 @@ function Pagina() {
 
 const st = StyleSheet.create({
   celular: { borderRadius: 32, backgroundColor: C.text, padding: 7, shadowColor: '#0f1f3d', shadowOpacity: 0.18, shadowRadius: 24, shadowOffset: { width: 0, height: 14 } },
-  legenda: { color: C.textFaint, fontSize: 13, lineHeight: 19 },
+  legenda: { ...TIPO_D.apoio, color: C.textFaint },
   // Largura e altura explícitas: a imagem do React Native Web usa o tamanho do arquivo se só houver posição absoluta.
   preenche: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
 });
 
-const estilos = (desktop: boolean) => StyleSheet.create({
+const estilos = (desktop: boolean) => { const T = tipoSite(desktop); return StyleSheet.create({
   topo: { paddingTop: desktop ? 72 : 40, gap: 16 },
-  h1: { color: C.text, fontSize: desktop ? 52 : 34, lineHeight: desktop ? 58 : 40, fontWeight: '800', letterSpacing: desktop ? -1.6 : -1 },
-  sub: { color: C.textMuted, fontSize: desktop ? 19 : 16.5, lineHeight: desktop ? 30 : 25, maxWidth: 620 },
+  h1: { ...T.display, color: C.text },
+  sub: { ...T.destaque, color: C.textMuted, maxWidth: 620 },
   secao: { paddingTop: desktop ? 96 : 60, gap: 10 },
-  h2: { color: C.text, fontSize: desktop ? 36 : 26, lineHeight: desktop ? 42 : 32, fontWeight: '800', letterSpacing: desktop ? -1 : -0.6 },
-  h3: { color: C.text, fontSize: 20, fontWeight: '800', letterSpacing: -0.3, marginBottom: 6 },
-  passo: { color: C.text, fontSize: desktop ? 28 : 22, lineHeight: desktop ? 34 : 28, fontWeight: '800', letterSpacing: -0.6 },
-  corpo: { color: C.textMuted, fontSize: desktop ? 16.5 : 15.5, lineHeight: desktop ? 26 : 24, maxWidth: 640 },
-  bloco: { backgroundColor: '#ffffff', borderRadius: 18, borderWidth: 1, borderColor: C.border, padding: desktop ? 28 : 20, gap: 14 },
+  h2: { ...T.titulo, color: C.text },
+  h3: { ...T.subtitulo, color: C.text, marginBottom: 6 },
+  passo: { ...T.subtitulo, color: C.text },
+  corpo: { ...T.corpo, color: C.textMuted, maxWidth: 640 },
+  bloco: { backgroundColor: '#ffffff', borderRadius: 16, borderWidth: 1, borderColor: C.border, padding: desktop ? 28 : 20, gap: 14 },
   item: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
   marca: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
-  itemTxt: { flex: 1, color: C.text, fontSize: 15.5, lineHeight: 23 },
-  janela: { borderRadius: 14, overflow: 'hidden', borderWidth: 1, borderColor: C.border, backgroundColor: '#ffffff', shadowColor: '#0f1f3d', shadowOpacity: 0.1, shadowRadius: 28, shadowOffset: { width: 0, height: 16 } },
-  folha: { borderRadius: 8, overflow: 'hidden', borderWidth: 1, borderColor: C.border, backgroundColor: '#ffffff', padding: desktop ? 20 : 10, shadowColor: '#0f1f3d', shadowOpacity: 0.08, shadowRadius: 22, shadowOffset: { width: 0, height: 12 } },
-  legenda: { color: C.textFaint, fontSize: 13, lineHeight: 19 },
+  itemTxt: { ...T.corpo, flex: 1, color: C.text },
+  janela: { borderRadius: 12, overflow: 'hidden', backgroundColor: '#ffffff', shadowColor: '#0f1f3d', shadowOpacity: 0.1, shadowRadius: 28, shadowOffset: { width: 0, height: 16 } },
+  folha: { borderRadius: 8, overflow: 'hidden', backgroundColor: '#ffffff', padding: desktop ? 20 : 10, shadowColor: '#0f1f3d', shadowOpacity: 0.08, shadowRadius: 22, shadowOffset: { width: 0, height: 12 } },
+  legenda: { ...T.apoio, color: C.textFaint },
   modulos: { marginTop: 24, marginHorizontal: desktop ? -10 : 0, gap: desktop ? 0 : 14 },
   modulo: { flexDirection: 'row', gap: 14, padding: desktop ? 10 : 0, paddingVertical: desktop ? 14 : 0 },
   moduloIcone: { width: 40, height: 40, borderRadius: 12, backgroundColor: '#ffffff', borderWidth: 1, borderColor: C.border, alignItems: 'center', justifyContent: 'center' },
-  moduloNome: { color: C.text, fontSize: 16, fontWeight: '800' },
-  moduloTxt: { color: C.textMuted, fontSize: 14, lineHeight: 20 },
-  pergunta: { color: C.text, fontSize: 17, fontWeight: '800', marginBottom: 4 },
-  final: { borderRadius: 20, padding: desktop ? 48 : 28, gap: 24, flexDirection: desktop ? 'row' : 'column', alignItems: desktop ? 'center' : 'flex-start', backgroundColor: C.text },
-});
+  moduloNome: { ...T.corpo, color: C.text, fontWeight: '700' },
+  moduloTxt: { ...T.apoio, color: C.textMuted },
+  pergunta: { ...T.corpo, color: C.text, fontWeight: '700', marginBottom: 4 },
+  final: { borderRadius: 16, padding: desktop ? 48 : 28, gap: 24, flexDirection: desktop ? 'row' : 'column', alignItems: desktop ? 'center' : 'flex-start', backgroundColor: C.text },
+}); };

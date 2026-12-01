@@ -5,8 +5,9 @@ import Animated, { FadeIn, FadeInDown, useAnimatedRef, useAnimatedScrollHandler,
 import { AreasDoPosto } from '../components/site/AreasDoPosto';
 import { Fatos, HeroOrbita } from '../components/site/HeroOrbita';
 import { Historia } from '../components/site/Historia';
-import { EASE, Revela } from '../components/site/motion';
-import { BotaoSite, CTA_COMECAR, CTA_ENTENDER, Faixa, MENTA, ROTA_COMECAR, ROTA_ENTENDER, SITE_CORES, SiteFooter, SiteNav, SiteTema, useSite } from '../components/site/SiteChrome';
+import { dados, EASE, Revela } from '../components/site/motion';
+import { GSAP_ATIVO, ID_ROLAGEM, useRolagemEstavel } from '../components/site/rolagem';
+import { BotaoSite, CTA_COMECAR, CTA_ENTENDER, Faixa, MENTA, ROTA_COMECAR, ROTA_ENTENDER, SITE_CORES, SiteFooter, SiteNav, SiteTema, tipoSite, useSite } from '../components/site/SiteChrome';
 import { Telas } from '../components/site/Telas';
 import { CheckIcon } from '../ui/icons';
 
@@ -28,8 +29,10 @@ export default function Inicio() {
 
 function Pagina() {
   const router = useRouter();
-  const { desktop } = useSite();
+  const { desktop, height } = useSite();
   const s = useMemo(() => estilos(desktop), [desktop]);
+  // No computador, a abertura ocupa a primeira tela (abaixo do menu de 68 px): a história começa depois da dobra.
+  const alturaAbertura = desktop ? Math.max(560, height - 68) : undefined;
   const reduz = useReducedMotion();
   const scroll = useAnimatedRef<Animated.ScrollView>();
   const scrollY = useSharedValue(0);
@@ -39,27 +42,29 @@ function Pagina() {
   const [yTelas, setYTelas] = useState(0);
   const ir = useCallback((y: number) => scroll.current?.scrollTo({ y, animated: !reduz }), [scroll, reduz]);
 
-  const entrada = (atraso: number) => (reduz ? undefined : FadeInDown.duration(700).delay(atraso).easing(EASE));
+  useRolagemEstavel();
+  // Web: a entrada da abertura é uma timeline do GSAP (data-entra, ver Faixa); no app, o entering do Reanimated.
+  const semEntering = reduz || GSAP_ATIVO;
+  const entrada = (atraso: number) => (semEntering ? undefined : FadeInDown.duration(700).delay(atraso).easing(EASE));
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <SiteNav onPosto={() => ir(yPosto - 24)} onTelas={() => ir(yTelas - 24)} />
-      <Animated.ScrollView ref={scroll} onScroll={aoRolar} scrollEventThrottle={16} onLayout={(e: LayoutChangeEvent) => setVh(e.nativeEvent.layout.height)} style={{ backgroundColor: C.bg }}>
+      <Animated.ScrollView ref={scroll} nativeID={ID_ROLAGEM} onScroll={aoRolar} scrollEventThrottle={16} onLayout={(e: LayoutChangeEvent) => setVh(e.nativeEvent.layout.height)} style={{ backgroundColor: C.bg }}>
         {/* Abertura: texto à esquerda; à direita, o arco com os módulos e o print real do celular. */}
-        <Faixa style={s.hero}>
+        <Faixa style={[s.hero, { minHeight: alturaAbertura }]}>
           <View style={s.heroTexto}>
-            <Animated.View entering={entrada(0)} style={s.etiqueta}><Text style={s.etiquetaTxt}>Para redes de postos de combustível</Text></Animated.View>
-            <Animated.Text entering={entrada(80)} style={s.h1} accessibilityRole="header">{'Auditoria de postos,\nsem papel.'}</Animated.Text>
-            <Animated.Text entering={entrada(160)} style={s.sub}>Aferição de bombas, medição de tanques, contagem da conveniência e checklist da operação no celular, com o nome de quem fez e o relatório na hora.</Animated.Text>
-            <Animated.View entering={entrada(240)} style={s.ctas}>
+            <Animated.Text entering={entrada(0)} {...dados({ entra: 'texto' })} style={s.h1} accessibilityRole="header">{'Auditoria de postos,\nsem papel.'}</Animated.Text>
+            <Animated.Text entering={entrada(160)} {...dados({ entra: 'texto' })} style={s.sub}>Aferição de bombas, medição de tanques, contagem da conveniência e checklist da operação no celular, com o nome de quem fez e o relatório na hora.</Animated.Text>
+            <Animated.View entering={entrada(240)} {...dados({ entra: 'texto' })} style={s.ctas}>
               <BotaoSite titulo={CTA_COMECAR} tipo="destaque" grande onPress={() => router.push(ROTA_COMECAR)} />
               <BotaoSite titulo={CTA_ENTENDER} tipo="secundario" grande onPress={() => router.push(ROTA_ENTENDER)} />
             </Animated.View>
           </View>
-          <Animated.View entering={reduz ? undefined : FadeIn.duration(900).delay(150).easing(EASE)} style={s.heroCena}>
+          <Animated.View entering={semEntering ? undefined : FadeIn.duration(900).delay(150).easing(EASE)} {...dados({ entra: 'cena' })} style={s.heroCena}>
             <HeroOrbita />
           </Animated.View>
-          <Animated.View entering={reduz ? undefined : FadeIn.duration(700).delay(450).easing(EASE)} style={s.heroFatos}>
+          <Animated.View entering={semEntering ? undefined : FadeIn.duration(700).delay(450).easing(EASE)} style={s.heroFatos}>
             <Fatos linha={!desktop} />
           </Animated.View>
         </Faixa>
@@ -88,7 +93,7 @@ function Pagina() {
             {MUDA.map((m, i) => (
               <Revela key={m} atraso={i * 90} distancia={18}>
                 <View style={s.muda}>
-                  <View style={s.mudaCheck}><CheckIcon size={desktop ? 18 : 15} color={C.text} weight="bold" /></View>
+                  <View style={s.mudaCheck}><CheckIcon size={desktop ? 16 : 14} color={C.text} weight="bold" /></View>
                   <Text style={s.mudaTxt}>{m}</Text>
                 </View>
               </Revela>
@@ -102,7 +107,7 @@ function Pagina() {
             <View style={s.final}>
               <Text style={[s.h2, { flex: desktop ? 1 : undefined, color: '#ffffff' }]}>Chega de papel na pista. Comece pela sua rede.</Text>
               <View style={{ gap: 12, alignItems: desktop ? 'flex-end' : 'flex-start' }}>
-                <BotaoSite titulo={CTA_COMECAR} tipo="claro" grande onPress={() => router.push(ROTA_COMECAR)} />
+                <BotaoSite titulo={CTA_COMECAR} tipo="destaque" grande onPress={() => router.push(ROTA_COMECAR)} />
                 <Text accessibilityRole="link" onPress={() => router.push(ROTA_ENTENDER)} style={s.finalLink}>{CTA_ENTENDER}</Text>
               </View>
             </View>
@@ -114,22 +119,25 @@ function Pagina() {
   );
 }
 
-const estilos = (desktop: boolean) => StyleSheet.create({
-  hero: { flexDirection: desktop ? 'row' : 'column', alignItems: 'center', gap: desktop ? 24 : 24, paddingTop: desktop ? 56 : 32, paddingBottom: desktop ? 40 : 16 },
-  heroTexto: { flex: desktop ? 1.15 : undefined, maxWidth: 580, gap: 20 },
-  etiqueta: { alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: C.border, backgroundColor: '#ffffff' },
-  etiquetaTxt: { color: C.textMuted, fontSize: 12.5, fontWeight: '700' },
-  heroFatos: { width: desktop ? 140 : '100%', alignSelf: desktop ? 'center' : 'stretch' },
-  h1: { color: C.text, fontSize: desktop ? 46 : 34, lineHeight: desktop ? 52 : 40, fontWeight: '800', letterSpacing: desktop ? -1.4 : -1 },
-  sub: { color: C.textMuted, fontSize: desktop ? 19 : 16.5, lineHeight: desktop ? 30 : 25, maxWidth: 520 },
-  ctas: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 6 },
-  heroCena: { flex: desktop ? 0.95 : undefined, width: desktop ? undefined : '100%', maxWidth: 520 },
-  secao: { paddingTop: desktop ? 120 : 72, gap: 12 },
-  h2: { color: C.text, fontSize: desktop ? 40 : 28, lineHeight: desktop ? 46 : 34, fontWeight: '800', letterSpacing: desktop ? -1.2 : -0.7, maxWidth: 760 },
-  corpo: { color: C.textMuted, fontSize: desktop ? 17 : 15.5, lineHeight: desktop ? 27 : 24, maxWidth: 640 },
-  muda: { flexDirection: 'row', alignItems: 'center', gap: desktop ? 20 : 14 },
-  mudaCheck: { width: desktop ? 34 : 28, height: desktop ? 34 : 28, borderRadius: 99, backgroundColor: MENTA, alignItems: 'center', justifyContent: 'center' },
-  mudaTxt: { flex: 1, color: C.text, fontSize: desktop ? 26 : 19, lineHeight: desktop ? 34 : 26, fontWeight: '700', letterSpacing: desktop ? -0.5 : -0.3 },
-  final: { borderRadius: 20, padding: desktop ? 48 : 28, gap: 24, flexDirection: desktop ? 'row' : 'column', alignItems: desktop ? 'center' : 'flex-start', backgroundColor: C.text },
-  finalLink: { color: '#c9d4e6', fontSize: 14.5, fontWeight: '600', textDecorationLine: 'underline' },
-});
+const estilos = (desktop: boolean) => {
+  const T = tipoSite(desktop);
+  return StyleSheet.create({
+    // Centro óptico: um pouco acima do meio (mais respiro embaixo).
+    hero: { flexDirection: desktop ? 'row' : 'column', alignItems: 'center', gap: 24, paddingTop: desktop ? 32 : 32, paddingBottom: desktop ? 88 : 16 },
+    heroTexto: { flex: desktop ? 1.15 : undefined, maxWidth: 580, gap: 20 },
+    heroFatos: { width: desktop ? 170 : '100%', alignSelf: desktop ? 'center' : 'stretch' },
+    h1: { ...T.display, color: C.text },
+    sub: { ...T.destaque, color: C.textMuted, maxWidth: 520 },
+    ctas: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 6 },
+    heroCena: { flex: desktop ? 0.95 : undefined, width: desktop ? undefined : '100%', maxWidth: 520 },
+    secao: { paddingTop: desktop ? 120 : 72, gap: 12 },
+    h2: { ...T.titulo, color: C.text, maxWidth: 760 },
+    corpo: { ...T.corpo, color: C.textMuted, maxWidth: 640 },
+    muda: { flexDirection: 'row', alignItems: 'center', gap: desktop ? 18 : 14 },
+    mudaCheck: { width: desktop ? 30 : 26, height: desktop ? 30 : 26, borderRadius: 99, backgroundColor: MENTA, alignItems: 'center', justifyContent: 'center' },
+    // Itens no tamanho de subtítulo, mas mais leves: o título da seção continua mandando.
+    mudaTxt: { ...T.subtitulo, flex: 1, color: C.text, fontWeight: '500' },
+    final: { borderRadius: 16, padding: desktop ? 48 : 28, gap: 24, flexDirection: desktop ? 'row' : 'column', alignItems: desktop ? 'center' : 'flex-start', backgroundColor: C.text },
+    finalLink: { ...T.apoio, color: '#c9d4e6', fontWeight: '600', textDecorationLine: 'underline' },
+  });
+};

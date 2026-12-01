@@ -3,7 +3,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { cancelAnimation, Easing, type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { BarcodeIcon, CheckIcon, DropIcon, GasPumpIcon, ShoppingCartIcon, StorefrontIcon, TimerIcon } from '../../ui/icons';
 import { EASE, fase, Palco, Revela, sai, useEmVista } from './motion';
-import { SITE_CORES } from './SiteChrome';
+import { SITE_CORES, TINTA_SUAVE, TIPO_D, TIPO_M } from './SiteChrome';
 
 // Áreas do posto que o EasyAudit cobre, cada uma com uma vinheta em ciclo (300 × 140 lógicos) que só roda
 // quando está na tela.
@@ -159,18 +159,18 @@ export function AreasDoPosto({ desktop }: { desktop: boolean }) {
 
 const st = StyleSheet.create({
   abs: { position: 'absolute', left: 0, top: 0 },
-  cartao: { flex: 1, backgroundColor: C.surface, borderWidth: 1, borderColor: C.border, borderRadius: 18, padding: 20, gap: 10 },
-  vinheta: { borderRadius: 14, backgroundColor: '#f1f4f8', overflow: 'hidden', marginBottom: 6 },
-  nome: { color: C.text, fontSize: 19, fontWeight: '800', letterSpacing: -0.3 },
-  texto: { color: C.textMuted, fontSize: 14.5, lineHeight: 21 },
+  cartao: { flex: 1, backgroundColor: C.surface, borderWidth: 1, borderColor: C.border, borderRadius: 16, padding: 20, gap: 10 },
+  vinheta: { borderRadius: 12, backgroundColor: TINTA_SUAVE(0.04), overflow: 'hidden', marginBottom: 6 },
+  nome: { ...TIPO_M.subtitulo, color: C.text },
+  texto: { ...TIPO_D.apoio, color: C.textMuted },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
-  chip: { color: '#14305e', fontSize: 12, fontWeight: '700', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: '#e9eef7' },
+  chip: { color: '#14305e', fontSize: 13, fontWeight: '600', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: '#e9eef7' },
   // Pista
   medida: { width: 54, height: 100, borderRadius: 10, borderWidth: 2, borderColor: LINHA, overflow: 'hidden', justifyContent: 'flex-end', backgroundColor: '#ffffff' },
   medidaNivel: { width: '100%', backgroundColor: MENTA, opacity: 0.9 },
   marca: { position: 'absolute', right: 0, width: 10, height: 2, backgroundColor: LINHA },
   // Tanques: solo a partir de y = 50; tanque deitado de 66 a 126; régua centrada no tanque (x = 150).
-  solo: { left: 0, top: 50, width: VW, height: VH - 50, backgroundColor: '#e3e8ef' },
+  solo: { left: 0, top: 50, width: VW, height: VH - 50, backgroundColor: TINTA_SUAVE(0.07) },
   tanque: { left: 70, top: 66, width: 160, height: 60, borderRadius: 30, borderWidth: 2, borderColor: LINHA, backgroundColor: '#ffffff', overflow: 'hidden', justifyContent: 'flex-end' },
   tanqueNivel: { height: '60%', backgroundColor: MENTA, opacity: 0.9 },
   regua: { left: 146, top: 0, width: 8, height: REGUA, borderRadius: 2, backgroundColor: '#f3c86b', borderWidth: 1, borderColor: '#c99a33', overflow: 'hidden' },
@@ -182,6 +182,6 @@ const st = StyleSheet.create({
   feixe: { width: 3, height: 74, borderRadius: 2, backgroundColor: '#ff5b4f', shadowColor: '#ff5b4f', shadowOpacity: 0.8, shadowRadius: 6, shadowOffset: { width: 0, height: 0 } },
   selo: { width: 26, height: 26, borderRadius: 13, backgroundColor: MENTA, alignItems: 'center', justifyContent: 'center' },
   // Equipe
-  barraFundo: { width: 150, height: 12, borderRadius: 6, backgroundColor: '#dde3ec' },
+  barraFundo: { width: 150, height: 12, borderRadius: 6, backgroundColor: TINTA_SUAVE(0.1) },
   barra: { height: 12, borderRadius: 6, backgroundColor: TINTA },
 });

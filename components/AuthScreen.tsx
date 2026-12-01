@@ -9,10 +9,8 @@ import {
   TextInput,
   TextInputProps,
   View,
-  type ViewStyle,
 } from 'react-native';
 import Animated, {
-  cancelAnimation,
   Easing,
   Extrapolation,
   FadeInDown,
@@ -23,8 +21,6 @@ import Animated, {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
-  withDelay,
-  withRepeat,
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
@@ -46,14 +42,14 @@ import {
   XIcon,
 } from '../ui/icons';
 
-/* ---------- Paleta (marca EasyAudit: azul-marinho e verde-menta) ---------- */
+/* ---------- Paleta (marca EasyAudit: papel, azul-marinho e verde-menta; textos fracos ≥ 4,5:1) ---------- */
 export const C = {
-  bg: '#e9edf2',
+  bg: '#f4f3ef',
   panel: '#ffffff',
-  border: '#dde3eb',
+  border: '#e2dfd6',
   text: '#0f1f3d',
-  muted: '#5b6680',
-  faint: '#8a93a6',
+  muted: '#45536d',
+  faint: '#5d6a82',
   line: '#d6dce6',
   lineFocus: '#0f1f3d',
   primary: '#0f1f3d',
@@ -69,7 +65,6 @@ export const C = {
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 /** Painel atravessando a tela: começa e termina suave. */
 const EASE_IN_OUT = Easing.bezier(0.77, 0, 0.175, 1);
-const EASE_DRIFT = Easing.inOut(Easing.sin);
 
 /** Entrada escalonada: cada item sobe 12px e aparece, 55ms depois do anterior. Respeita "reduzir movimento" do sistema. */
 const enter = (i: number, base = 0) =>
@@ -123,7 +118,7 @@ export function AuthInput({ label, leading, secure = false, invalid = false, ...
 
   const rowStyle = useAnimatedStyle(() => ({
     borderColor: invalid ? C.error : interpolateColor(focus.get(), [0, 1], [C.line, C.lineFocus]),
-    backgroundColor: interpolateColor(focus.get(), [0, 1], ['#f6f8fb', '#ffffff']),
+    backgroundColor: interpolateColor(focus.get(), [0, 1], ['#faf9f6', '#ffffff']),
   }));
   const glowStyle = useAnimatedStyle(() => ({ opacity: focus.get() }));
 
@@ -196,43 +191,8 @@ export function PasswordStrength({ value }: { value: string }) {
   );
 }
 
-/* ---------- Arte do painel azul-marinho (formas flutuando devagar) ---------- */
-type DriftProps = { style: ViewStyle; dx?: number; dy?: number; spin?: number; baseRotate?: number; duration: number; delay?: number };
-
-/** Forma decorativa que vai e volta em loop suave. Fica parada com "reduzir movimento" ligado. */
-function Drift({ style, dx = 0, dy = 0, spin = 0, baseRotate = 0, duration, delay = 0 }: DriftProps) {
-  const reduced = useReducedMotion();
-  const t = useSharedValue(0);
-
-  useEffect(() => {
-    if (reduced) return;
-    t.set(withDelay(delay, withRepeat(withTiming(1, { duration, easing: EASE_DRIFT }), -1, true)));
-    return () => cancelAnimation(t);
-  }, [reduced, duration, delay, t]);
-
-  const anim = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: t.get() * dx },
-      { translateY: t.get() * dy },
-      { rotate: `${baseRotate + t.get() * spin}deg` },
-    ],
-  }));
-
-  return <Animated.View style={[art.abs, style, anim]} />;
-}
-
-function ArteMarca({ compacto }: { compacto: boolean }) {
-  return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      <Drift duration={11000} dx={22} dy={16} style={{ width: 380, height: 380, borderRadius: 190, top: compacto ? -230 : -150, right: -150, backgroundColor: 'rgba(95, 211, 154, 0.10)' }} />
-      <Drift duration={13000} delay={500} dx={-18} dy={22} spin={6} style={{ width: 300, height: 300, borderRadius: 150, bottom: compacto ? -220 : -120, left: -110, borderWidth: 30, borderColor: 'rgba(95, 211, 154, 0.12)' }} />
-      <Drift duration={9000} delay={300} dx={14} dy={-12} style={{ width: 140, height: 140, borderRadius: 70, top: compacto ? 30 : 140, left: compacto ? 210 : 260, borderWidth: 2, borderColor: 'rgba(255, 255, 255, 0.10)' }} />
-      <Drift duration={8000} dx={20} dy={-8} baseRotate={-32} style={{ width: 160, height: 12, borderRadius: 6, top: compacto ? 96 : 230, left: compacto ? -30 : 40, backgroundColor: 'rgba(95, 211, 154, 0.22)' }} />
-    </View>
-  );
-}
-
 /* ---------- Painel da marca: troca de lado (entrar ↔ criar conta) ---------- */
+// Sem formas decorativas flutuando: o painel é o azul-marinho da marca, a logo e o convite para o outro lado.
 function BotaoContorno({ label, onPress }: { label: string; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} pressRetentionOffset={20} accessibilityRole="button" hitSlop={6}
@@ -242,8 +202,6 @@ function BotaoContorno({ label, onPress }: { label: string; onPress: () => void 
     </Pressable>
   );
 }
-
-const DESTAQUES = ['Aferições, contagens e conferência de estoque', 'Relatórios em PDF no app e no painel', 'Cada atividade registrada com quem fez'];
 
 /**
  * Painel azul-marinho. Na tela larga ele cobre metade do cartão e atravessa para o outro lado na troca;
@@ -260,7 +218,6 @@ function PainelMarca({ p, lado, onTrocar }: { p: SharedValue<number>; lado: 0 | 
   }));
   return (
     <View style={pm.painel}>
-      <ArteMarca compacto={false} />
       <Logo claro altura={30} />
       <View style={pm.textos}>
         <Animated.View style={[pm.bloco, blocoCriar]} pointerEvents={lado === 0 ? 'auto' : 'none'} {...oculto(lado !== 0)}>
@@ -274,14 +231,8 @@ function PainelMarca({ p, lado, onTrocar }: { p: SharedValue<number>; lado: 0 | 
           <BotaoContorno label="Entrar" onPress={() => onTrocar('login')} />
         </Animated.View>
       </View>
-      <View style={pm.destaques}>
-        {DESTAQUES.map(d => (
-          <View key={d} style={pm.destaque}>
-            <CheckCircleIcon size={16} color={C.mint} weight="fill" />
-            <Text style={pm.destaqueTxt}>{d}</Text>
-          </View>
-        ))}
-      </View>
+      {/* Contrapeso da logo: mantém o convite no meio do painel. */}
+      <View style={{ height: 30 }} />
     </View>
   );
 }
@@ -290,7 +241,6 @@ function PainelMarca({ p, lado, onTrocar }: { p: SharedValue<number>; lado: 0 | 
 function TopoMarca() {
   return (
     <View style={pm.topo}>
-      <ArteMarca compacto />
       <Logo claro altura={26} />
       <Text style={pm.topoTxt}>Auditorias, contagens e aferições da rede em um só lugar.</Text>
     </View>
@@ -368,7 +318,7 @@ function PrimaryButton({ label, onPress, disabled, busy }: { label: string; onPr
       accessibilityRole="button"
       accessibilityState={{ disabled, busy }}
     >
-      <Animated.View style={[s.primaryBtn, !disabled && s.primaryBtnGlow, disabled && s.primaryBtnDisabled, btnStyle]}>
+      <Animated.View style={[s.primaryBtn, disabled && s.primaryBtnDisabled, btnStyle]}>
         {busy ? (
           <ActivityIndicator color="#fff" />
         ) : (
@@ -676,10 +626,6 @@ export default function AuthScreen() {
   if (wide) {
     return (
       <SafeAreaView style={s.safe}>
-        <View style={StyleSheet.absoluteFill} pointerEvents="none">
-          <Drift duration={14000} dx={40} dy={30} style={{ width: 520, height: 520, borderRadius: 260, top: -200, right: -160, backgroundColor: 'rgba(15, 31, 61, 0.06)' }} />
-          <Drift duration={16000} delay={1000} dx={-30} dy={-40} style={{ width: 460, height: 460, borderRadius: 230, bottom: -220, left: -140, backgroundColor: 'rgba(95, 211, 154, 0.12)' }} />
-        </View>
         <ScrollView contentContainerStyle={s.scrollWide} keyboardShouldPersistTaps="handled">
           <Animated.View entering={cardEnter} style={s.cardWide} onLayout={e => setLarguraCartao(e.nativeEvent.layout.width)}>
             <Animated.View style={[s.colunaLarga, { width: metade }, colEntrar]} pointerEvents={lado === 0 ? 'auto' : 'none'} {...oculto(lado !== 0)}>
@@ -726,7 +672,7 @@ const s = StyleSheet.create({
   fundoCompacto: { backgroundColor: C.panel },
   scroll: { flexGrow: 1 },
   scrollWide: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 32 },
-  cardWide: { width: '100%', maxWidth: 1040, height: 680, borderRadius: 28, overflow: 'hidden', backgroundColor: C.panel, borderWidth: 1, borderColor: C.border, boxShadow: '0 30px 70px rgba(15, 31, 61, 0.18)' },
+  cardWide: { width: '100%', maxWidth: 1040, height: 680, borderRadius: 20, overflow: 'hidden', backgroundColor: C.panel, boxShadow: '0 18px 48px rgba(15, 31, 61, 0.12)' },
   colunaLarga: { position: 'absolute', top: 0, bottom: 0, left: 0 },
   colunaScroll: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 48, paddingVertical: 28 },
   areaCompacta: { flex: 1, backgroundColor: C.panel, marginTop: -24, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingHorizontal: 22, paddingTop: 20, paddingBottom: 32 },
@@ -743,8 +689,7 @@ const s = StyleSheet.create({
   feedbackInfo: { backgroundColor: 'rgba(26, 143, 88, 0.08)', borderColor: 'rgba(26, 143, 88, 0.3)' },
   feedbackText: { flex: 1, fontSize: 12.5, lineHeight: 18 },
   primaryBtn: { marginTop: 22, height: 50, borderRadius: 14, backgroundColor: C.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  primaryBtnGlow: { boxShadow: '0 10px 24px rgba(15, 31, 61, 0.28)' },
-  primaryBtnDisabled: { opacity: 0.4 },
+  primaryBtnDisabled: { opacity: 0.45 },
   primaryBtnText: { color: '#fff', fontSize: 15, fontWeight: '800', letterSpacing: 0.3 },
   link: { color: C.accent, fontSize: 13, fontWeight: '700' },
   forgot: { alignSelf: 'flex-end', marginTop: 10, paddingVertical: 4 },
@@ -793,21 +738,14 @@ const pm = StyleSheet.create({
   botao: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, borderWidth: 1.5, borderColor: 'rgba(255, 255, 255, 0.75)', borderRadius: 999, paddingVertical: 11, paddingHorizontal: 22 },
   botaoPressionado: { backgroundColor: 'rgba(255, 255, 255, 0.12)', transform: [{ scale: 0.97 }] },
   botaoTxt: { color: '#ffffff', fontSize: 14, fontWeight: '800', letterSpacing: 0.2 },
-  destaques: { gap: 10 },
-  destaque: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  destaqueTxt: { color: 'rgba(255, 255, 255, 0.82)', fontSize: 13 },
   topo: { overflow: 'hidden', backgroundColor: C.navy, paddingHorizontal: 22, paddingTop: 26, paddingBottom: 52, gap: 12 },
   topoTxt: { color: 'rgba(255, 255, 255, 0.8)', fontSize: 14, lineHeight: 20, maxWidth: 300 },
 });
 
 const sw = StyleSheet.create({
-  trilho: { flexDirection: 'row', backgroundColor: '#eef1f5', borderRadius: 999, padding: 4, marginBottom: 6 },
+  trilho: { flexDirection: 'row', backgroundColor: '#eceae3', borderRadius: 999, padding: 4, marginBottom: 6 },
   pilula: { position: 'absolute', top: 4, bottom: 4, left: 4, borderRadius: 999, backgroundColor: C.navy },
   opcao: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 11 },
   txt: { color: C.muted, fontSize: 14, fontWeight: '700' },
   txtOn: { color: '#ffffff' },
-});
-
-const art = StyleSheet.create({
-  abs: { position: 'absolute' },
 });

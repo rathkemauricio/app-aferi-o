@@ -1,6 +1,7 @@
 import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Platform, View, type ViewStyle } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import { GSAP_ATIVO } from './rolagem';
 
 /** Curvas do site: saída forte para entradas e respostas; ida e volta para o que se move na tela. */
 export const EASE = Easing.bezier(0.23, 1, 0.32, 1);
@@ -34,8 +35,23 @@ export function useEmVista(uma = true, margem = '0px 0px -10% 0px') {
   return { ref, visto };
 }
 
-/** Revela o conteúdo ao entrar na tela: sobe 24 px e aparece (sem movimento com "reduzir movimento"). */
-export function Revela({ children, atraso = 0, style, distancia = 24 }: { children: ReactNode; atraso?: number; style?: ViewStyle; distancia?: number }) {
+/** Atributos data-* para a coreografia da web (no nativo, nada). */
+export const dados = (d: Record<string, string>) => (Platform.OS === 'web' ? { dataSet: d } : {}) as object;
+
+type RevelaProps = { children: ReactNode; atraso?: number; style?: ViewStyle; distancia?: number };
+
+/**
+ * Revela o conteúdo ao entrar na tela: sobe e aparece (sem movimento com "reduzir movimento").
+ * Web: só marca o elemento; a Faixa encadeia todos os da seção numa timeline do GSAP (ordem da página, não `atraso`).
+ * Fora de uma Faixa, fica visível e parado.
+ */
+export const Revela = GSAP_ATIVO ? RevelaMarcado : RevelaNativo;
+
+function RevelaMarcado({ children, style, distancia = 24 }: RevelaProps) {
+  return <View {...dados({ revela: '1', dist: String(distancia) })} style={style}>{children}</View>;
+}
+
+function RevelaNativo({ children, atraso = 0, style, distancia = 24 }: RevelaProps) {
   const reduz = useReducedMotion();
   const { ref, visto } = useEmVista(true);
   const v = useSharedValue(reduz ? 1 : 0);

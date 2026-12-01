@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { isStrongPassword, PASSWORD_RULES } from '../components/AuthScreen';
-import { BotaoSite, Faixa, SiteFooter, SiteNav, SiteTema, useSite } from '../components/site/SiteChrome';
+import { BotaoSite, Faixa, SiteFooter, SiteNav, SiteTema, tipoSite, useSite } from '../components/site/SiteChrome';
 import { pedirAcesso } from '../lib/acesso';
 import { emailValido } from '../lib/email';
 import { supabase } from '../lib/supabase';
@@ -118,7 +118,7 @@ function Formulario() {
             ) : null}
             <BotaoSite titulo={enviando ? 'Enviando…' : 'Cadastrar e continuar'} grande disabled={enviando} onPress={() => void enviar()} style={{ marginTop: 6 }} />
             <Pressable accessibilityRole="link" onPress={() => router.push('/login')}>
-              <Text style={[s.corpo, { fontSize: 14 }]}>Já tem conta? <Text style={{ color: colors.accentText, fontWeight: '700' }}>Entrar</Text></Text>
+              <Text style={s.apoio}>Já tem conta? <Text style={{ color: colors.accentText, fontWeight: '700' }}>Entrar</Text></Text>
             </Pressable>
           </Animated.View>
 
@@ -135,7 +135,7 @@ function Formulario() {
             </View>
             <View style={[s.nota, { borderTopColor: colors.border }]}>
               <CheckCircleIcon size={18} color={colors.success} weight="duotone" />
-              <Text style={[s.corpo, { flex: 1, fontSize: 13.5, lineHeight: 20 }]}>Sem cobrança automática. A rede começa com todos os módulos; para aumentar o número de contas, fale com a gente.</Text>
+              <Text style={[s.apoio, { flex: 1 }]}>Sem cobrança automática. A rede começa com todos os módulos; para aumentar o número de contas, fale com a gente.</Text>
             </View>
           </View>
         </Faixa>
@@ -145,19 +145,20 @@ function Formulario() {
   );
 }
 
-const estilos = (c: ThemeColors, desktop: boolean) => StyleSheet.create({
+const estilos = (c: ThemeColors, desktop: boolean) => { const T = tipoSite(desktop); return StyleSheet.create({
   pagina: { flexDirection: desktop ? 'row' : 'column', alignItems: 'flex-start', gap: desktop ? 56 : 28, paddingTop: desktop ? 56 : 28, paddingBottom: 24 },
   form: { flex: desktop ? 1 : undefined, width: desktop ? undefined : '100%', maxWidth: 560, gap: 12 },
-  h1: { color: c.text, fontSize: desktop ? 36 : 28, lineHeight: desktop ? 42 : 34, fontWeight: '800', letterSpacing: -0.9 },
-  corpo: { color: c.textMuted, fontSize: 15.5, lineHeight: 23 },
-  grupo: { color: c.text, fontSize: 16, fontWeight: '800', marginTop: 18 },
+  h1: { ...T.titulo, color: c.text },
+  corpo: { ...T.corpo, color: c.textMuted },
+  apoio: { ...T.apoio, color: c.textMuted },
+  grupo: { ...T.corpo, color: c.text, fontWeight: '700', marginTop: 18 },
   linha: { flexDirection: 'row', gap: 12 },
   erro: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, borderWidth: 1, borderRadius: 12, padding: 12 },
-  resumo: { width: desktop ? 360 : '100%', borderRadius: 20, borderWidth: 1, padding: 24, gap: 6, marginTop: desktop ? 96 : 0 },
-  resumoTitulo: { color: c.text, fontSize: 15, fontWeight: '800' },
-  resumoItem: { color: c.text, fontSize: 14.5, lineHeight: 21 },
+  resumo: { width: desktop ? 360 : '100%', borderRadius: 16, borderWidth: 1, padding: 24, gap: 6 },
+  resumoTitulo: { ...T.corpo, color: c.text, fontWeight: '700' },
+  resumoItem: { ...T.apoio, color: c.text },
   passoNum: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  passoNumTxt: { fontSize: 13, fontWeight: '800' },
+  passoNumTxt: { fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
   nota: { flexDirection: 'row', gap: 10, alignItems: 'flex-start', borderTopWidth: 1, paddingTop: 14, marginTop: 12 },
   selo: { width: 64, height: 64, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: c.accentSoft },
-});
+}); };

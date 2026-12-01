@@ -1,12 +1,15 @@
+import { type ComponentRef, useRef } from 'react';
 import { Platform, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { CheckCircleIcon, CheckIcon, ClipboardTextIcon, ClockIcon, KeyboardIcon, MagnifyingGlassIcon, TrashIcon, WarningCircleIcon } from '../../ui/icons';
 import { c01, Celular, fase, Folha, Palco, Planilha, sai } from './motion';
-import { Faixa, SITE_CORES } from './SiteChrome';
+import { GSAP_ATIVO, useProgressoPorRolagem } from './rolagem';
+import { Faixa, SITE_CORES, TINTA_SUAVE, TIPO_D, TIPO_M } from './SiteChrome';
 
-// "O problema", contado pela rolagem: a seção tem 4,5 telas de altura e o palco fica parado na tela (translateY
-// acompanhando a rolagem) enquanto o progresso p (0 → 1) conduz quatro atos: papel demais, planilhas que não
-// conversam, ação que não sai do lugar e a virada (tudo nasce digital).
+// "O problema", contado pela rolagem: a seção tem 3,6 telas de altura e o palco fica parado na tela (web: sticky;
+// app: translateY acompanhando a rolagem) enquanto o progresso p (0 → 1) conduz quatro atos: papel demais, planilhas
+// que não conversam, ação que não sai do lugar e a virada (tudo nasce digital). Na web, p vem do ScrollTrigger.
+// Só transform e opacity nas cenas.
 const C = SITE_CORES;
 const W = 560, H = 440;
 const MENTA = '#3cbf83', AMBAR = '#b26a00', VERMELHO = '#d93b30';
@@ -17,6 +20,9 @@ const ATOS = [
   { titulo: 'Ação que não sai do lugar.', texto: 'O problema aparece na pista, mas só vira ação dias depois, quando alguém digita tudo de novo.' },
   { titulo: 'Com o EasyAudit, tudo nasce digital.', texto: 'Aferições, medições de tanque e contagens feitas no celular, com quem fez e quando. O relatório sai na hora, e a ação também.' },
 ];
+
+/** Rótulos dos atos na timeline da rolagem (web). */
+const ROTULOS_ATOS = ['papel', 'planilhas', 'acao', 'digital'];
 
 /* ---------- Ato 1: a pilha cresce e vai para o lixo ---------- */
 function FolhaPilha({ j, p }: { j: number; p: SharedValue<number> }) {
@@ -91,7 +97,8 @@ function Ato3({ p }: { p: SharedValue<number> }) {
     return NOS[0].x + (NOS[1].x - NOS[0].x) * sai(a) + (NOS[2].x - NOS[1].x) * b;
   });
   const ponto = useAnimatedStyle(() => ({ transform: [{ translateX: pos.value - 9 }, { translateY: Y_FLUXO - 9 }] }));
-  const trilho = useAnimatedStyle(() => ({ width: pos.value - NOS[0].x }));
+  // Escala no lugar da largura (transform não refaz o layout a cada quadro).
+  const trilho = useAnimatedStyle(() => ({ transform: [{ scaleX: (pos.value - NOS[0].x) / (NOS[3].x - NOS[0].x) }] }));
   const relogio = useAnimatedStyle(() => ({
     opacity: fase(p.value, 0.63, 0.67),
     transform: [{ translateX: NOS[2].x - 18 }, { translateY: Y_FLUXO - 92 }, { rotate: `${c01((p.value - 0.6) / 0.15) * 720}deg` }],
@@ -99,8 +106,8 @@ function Ato3({ p }: { p: SharedValue<number> }) {
   const espera = useAnimatedStyle(() => ({ opacity: fase(p.value, 0.66, 0.7) }));
   return (
     <Animated.View style={[StyleSheet.absoluteFill, grupo]}>
-      <View style={[st.abs, { left: NOS[0].x, top: Y_FLUXO - 1.5, width: NOS[3].x - NOS[0].x, height: 3, borderRadius: 2, backgroundColor: '#dde3ec' }]} />
-      <Animated.View style={[st.abs, { left: NOS[0].x, top: Y_FLUXO - 1.5, height: 3, borderRadius: 2, backgroundColor: MENTA }, trilho]} />
+      <View style={[st.abs, { left: NOS[0].x, top: Y_FLUXO - 1.5, width: NOS[3].x - NOS[0].x, height: 3, borderRadius: 2, backgroundColor: TINTA_SUAVE(0.12) }]} />
+      <Animated.View style={[st.abs, { left: NOS[0].x, top: Y_FLUXO - 1.5, width: NOS[3].x - NOS[0].x, height: 3, borderRadius: 2, backgroundColor: MENTA, transformOrigin: 'left' }, trilho]} />
       {NOS.map((n, i) => (
         <View key={n.rotulo} style={[st.abs, { left: n.x - 32, top: Y_FLUXO - 32, alignItems: 'center', width: 64, opacity: i === 3 ? 0.35 : 1 }]}>
           <View style={[st.no, i === 2 && { borderColor: AMBAR }]}><n.icone size={26} color={i === 2 ? AMBAR : C.text} weight="duotone" /></View>
@@ -165,14 +172,14 @@ function TextoAto({ i, p, desktop }: { i: number; p: SharedValue<number>; deskto
   const a = ATOS[i];
   return (
     <Animated.View style={[StyleSheet.absoluteFill, { justifyContent: 'center' }, anim]} accessibilityElementsHidden={false}>
-      <Text style={[st.titulo, !desktop && { fontSize: 28, lineHeight: 33, marginBottom: 8 }]}>{a.titulo}</Text>
-      <Text style={[st.texto, !desktop && { fontSize: 16, lineHeight: 24 }]}>{a.texto}</Text>
+      <Text style={[st.titulo, !desktop && st.tituloM]}>{a.titulo}</Text>
+      <Text style={[st.texto, !desktop && st.textoM]}>{a.texto}</Text>
     </Animated.View>
   );
 }
 
 function Progresso({ p, desktop }: { p: SharedValue<number>; desktop: boolean }) {
-  const fill = useAnimatedStyle(() => (desktop ? { height: `${p.value * 100}%` } : { width: `${p.value * 100}%` }));
+  const fill = useAnimatedStyle(() => ({ transform: desktop ? [{ scaleY: p.value }] : [{ scaleX: p.value }] }));
   return (
     <View style={desktop ? st.trilhoV : st.trilhoH}>
       <Animated.View style={[desktop ? st.fillV : st.fillH, fill]} />
@@ -187,8 +194,15 @@ function Progresso({ p, desktop }: { p: SharedValue<number>; desktop: boolean })
 export function Historia({ scrollY, vh, desktop }: { scrollY: SharedValue<number>; vh: number; desktop: boolean }) {
   const reduz = useReducedMotion();
   const topo = useSharedValue(0);
-  const altura = Math.round(vh * (reduz ? 1 : 3.6));
-  const p = useDerivedValue(() => (reduz ? 1 : c01((scrollY.value - topo.value) / Math.max(1, altura - vh))));
+  const secao = useRef<ComponentRef<typeof View>>(null);
+  // Celular: seção mais curta (a cena é estreita e alguns quadros ficam ralos; passam mais rápido).
+  const altura = Math.round(vh * (reduz ? 1 : desktop ? 3.6 : 3));
+  // Web: o progresso vem de uma timeline do GSAP presa à rolagem da seção (um rótulo por ato, scrub suave).
+  // App: calculado da rolagem da página (scrollY).
+  const pNativo = useDerivedValue(() => (reduz ? 1 : c01((scrollY.value - topo.value) / Math.max(1, altura - vh))));
+  const pWeb = useSharedValue(0);
+  useProgressoPorRolagem(secao, pWeb, ROTULOS_ATOS, desktop);
+  const p = GSAP_ATIVO ? pWeb : pNativo;
   // Palco parado na tela durante a seção. Na web, `position: sticky` do navegador: fica preso no mesmo quadro da
   // rolagem. (Empurrar com translateY a cada evento de rolagem chega um quadro atrasado e o palco treme.)
   const palcoNativo = useAnimatedStyle(() => ({ transform: [{ translateY: Math.min(Math.max(scrollY.value - topo.value, 0), Math.max(0, altura - vh)) }] }));
@@ -209,15 +223,16 @@ export function Historia({ scrollY, vh, desktop }: { scrollY: SharedValue<number
   }
 
   return (
-    <View onLayout={e => { topo.value = e.nativeEvent.layout.y; }} style={{ height: altura }}>
+    <View ref={secao} onLayout={e => { topo.value = e.nativeEvent.layout.y; }} style={{ height: altura }}>
       <Animated.View style={[{ height: vh, overflow: 'hidden' }, palco]}>
-        <Faixa style={{ flex: 1, flexDirection: desktop ? 'row' : 'column', alignItems: 'center', gap: desktop ? 48 : 12, paddingVertical: desktop ? 40 : 20 }}>
+        {/* Celular: texto, barra e cena formam um bloco só, centralizado na tela (sem vazio em cima e embaixo). */}
+        <Faixa style={{ flex: 1, flexDirection: desktop ? 'row' : 'column', alignItems: 'center', justifyContent: desktop ? undefined : 'center', gap: desktop ? 48 : 20, paddingVertical: desktop ? 40 : 20 }}>
           {desktop ? <Progresso p={p} desktop /> : null}
           <View style={{ width: desktop ? undefined : '100%', flex: desktop ? 0.85 : undefined, height: desktop ? 300 : 210 }}>
             {ATOS.map((_, i) => <TextoAto key={i} i={i} p={p} desktop={desktop} />)}
           </View>
           {!desktop ? <Progresso p={p} desktop={false} /> : null}
-          <View style={{ flex: desktop ? 1.3 : 1, width: desktop ? undefined : '100%', justifyContent: 'center' }}>
+          <View style={{ flex: desktop ? 1.3 : undefined, width: desktop ? undefined : '100%', justifyContent: 'center' }}>
             <Palco largura={W} altura={H} maxAltura={desktop ? vh - 80 : Math.max(220, vh - 300)}>
               <Ato1 p={p} />
               {PLAN.map((_, i) => <PlanilhaSolta key={i} i={i} p={p} />)}
@@ -238,8 +253,10 @@ const PRESO = { position: 'sticky', top: 0 } as unknown as ViewStyle;
 
 const st = StyleSheet.create({
   abs: { position: 'absolute', left: 0, top: 0 },
-  titulo: { color: C.text, fontSize: 40, lineHeight: 46, fontWeight: '800', letterSpacing: -1.2, marginBottom: 14 },
-  texto: { color: C.textMuted, fontSize: 18, lineHeight: 28, maxWidth: 460 },
+  titulo: { ...TIPO_D.titulo, color: C.text, marginBottom: 14 },
+  tituloM: { ...TIPO_M.titulo, marginBottom: 8 },
+  texto: { ...TIPO_D.destaque, color: C.textMuted, maxWidth: 460 },
+  textoM: { ...TIPO_M.corpo },
   alerta: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#fde8e6', alignItems: 'center', justifyContent: 'center' },
   no: { width: 64, height: 64, borderRadius: 20, backgroundColor: C.surface, borderWidth: 1.5, borderColor: C.border, alignItems: 'center', justifyContent: 'center' },
   rotulo: { color: C.textMuted, fontSize: 13, fontWeight: '700', marginTop: 10 },
@@ -247,9 +264,9 @@ const st = StyleSheet.create({
   ponto: { width: 18, height: 18, borderRadius: 9, backgroundColor: MENTA, borderWidth: 3, borderColor: C.bg },
   linhaCel: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#ffffff', borderRadius: 10, paddingVertical: 8, paddingHorizontal: 8, borderWidth: 1, borderColor: '#e6eaf0' },
   checkCel: { width: 18, height: 18, borderRadius: 9, backgroundColor: '#5fd39a', alignItems: 'center', justifyContent: 'center' },
-  halo: { position: 'absolute', left: 130, top: 80, width: 300, height: 300, borderRadius: 999, backgroundColor: '#e8eef7' },
-  trilhoV: { width: 3, height: 220, borderRadius: 2, backgroundColor: '#dde3ec', overflow: 'hidden' },
-  fillV: { width: 3, borderRadius: 2, backgroundColor: MENTA },
-  trilhoH: { height: 3, width: '100%', borderRadius: 2, backgroundColor: '#dde3ec', overflow: 'hidden' },
-  fillH: { height: 3, borderRadius: 2, backgroundColor: MENTA },
+  halo: { position: 'absolute', left: 130, top: 80, width: 300, height: 300, borderRadius: 999, backgroundColor: TINTA_SUAVE(0.05) },
+  trilhoV: { width: 3, height: 220, borderRadius: 2, backgroundColor: TINTA_SUAVE(0.12), overflow: 'hidden' },
+  fillV: { width: 3, height: '100%', borderRadius: 2, backgroundColor: MENTA, transformOrigin: 'top' },
+  trilhoH: { height: 3, width: '100%', borderRadius: 2, backgroundColor: TINTA_SUAVE(0.12), overflow: 'hidden' },
+  fillH: { height: 3, width: '100%', borderRadius: 2, backgroundColor: MENTA, transformOrigin: 'left' },
 });

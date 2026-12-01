@@ -15,7 +15,7 @@ export function AnalyticsDoSite() {
   if (!doSite || escolha) return null;
   const escolher = (v: 'aceito' | 'recusado') => { definirConsentimento(v); setEscolha(v); };
   return (
-    <View style={st.faixa} accessibilityRole="alert">
+    <View nativeID="site-cookies" style={st.faixa} accessibilityRole="alert">
       <Text style={st.texto}>
         Usamos cookies de análise (Google Analytics) para saber quantas pessoas visitam o site e melhorar as páginas. Nada de anúncios.
       </Text>
@@ -34,12 +34,12 @@ export function AnalyticsDoSite() {
 const st = StyleSheet.create({
   faixa: {
     position: 'absolute', left: 16, right: 16, bottom: 16, maxWidth: 720, alignSelf: 'center', marginHorizontal: 'auto',
-    backgroundColor: '#0f1f3d', borderRadius: 14, padding: 16, gap: 12, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
+    backgroundColor: '#0f1f3d', borderRadius: 16, padding: 16, gap: 12, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
     shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, zIndex: 50,
   },
-  texto: { flex: 1, minWidth: 220, color: '#e8eef8', fontSize: 13.5, lineHeight: 19 },
+  texto: { flex: 1, minWidth: 220, color: '#e8eef8', fontSize: 15, lineHeight: 22 },
   botoes: { flexDirection: 'row', gap: 8 },
-  botao: { height: 40, paddingHorizontal: 18, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  botao: { height: 44, paddingHorizontal: 18, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   recusar: { borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)' },
   recusarTxt: { color: '#e8eef8', fontWeight: '700' },
   aceitar: { backgroundColor: '#5fd39a' },
