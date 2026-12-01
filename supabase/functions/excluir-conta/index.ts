@@ -14,6 +14,9 @@
 // Regras: o dono da plataforma não se exclui por aqui; o último administrador de uma rede com outras contas ativas
 // precisa passar a administração antes (senão a rede fica sem ninguém para liberar contas).
 //
+// Avisos: os administradores da rede e o dono da plataforma recebem "Conta excluída" na central de avisos (gatilho no
+// registro da rastreabilidade, gravado depois que a exclusão deu certo).
+//
 // Publicar: npx supabase functions deploy excluir-conta --no-verify-jwt
 import { admin, entrarComoAtor, registrarAcao } from '../_shared/ator.ts';
 import { contaDe, ehDono } from '../_shared/conta.ts';
@@ -70,7 +73,9 @@ Deno.serve(async req => {
     entrarComoAtor(u.id); // rastreabilidade: a exclusão fica registrada em nome de quem pediu
     const email = (u.email ?? p?.email ?? '').toLowerCase();
     const nome = p?.nome?.trim() ?? '';
-    await registrarAcao({ userId: u.id, empresaId: p?.empresa_id ?? null, acao: 'excluiu a própria conta', tabela: 'funcao:excluir-conta', alvo: email });
+    const filial = p?.filial_id
+      ? ((await admin.from('filiais').select('codigo,nome').eq('id', p.filial_id).maybeSingle()).data as { codigo: string; nome: string } | null)
+      : null;
 
     // Conta de filial: a filial fica sem e-mail de acesso (o administrador pode cadastrar outro).
     if (p?.filial_id) await admin.from('filiais').update({ email: null }).eq('id', p.filial_id).eq('empresa_id', p.empresa_id);
@@ -88,6 +93,12 @@ Deno.serve(async req => {
       }
     }
 
+    // Só depois de excluída: o registro dispara o aviso aos administradores da rede e ao dono (gatilho
+    // private.aviso_conta_excluida, migração 20261201000300). O perfil já não existe: nome e e-mail vão junto.
+    await registrarAcao({
+      userId: u.id, empresaId: p?.empresa_id ?? null, acao: 'excluiu a própria conta', tabela: 'funcao:excluir-conta', alvo: email,
+      nome, email, filial: filial ? `${filial.codigo} · ${filial.nome}` : undefined, detalhes: { papel: p?.papel ?? null },
+    });
     if (email) await emailDeConfirmacao(email, nome).catch(e => console.error('email', e));
     return json(200, { ok: true });
   } catch (e) {

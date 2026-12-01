@@ -45,9 +45,11 @@ export function entrarComoAtor(userId: string) {
  */
 export async function registrarAcao(o: {
   userId: string; empresaId?: string | null; acao: string; alvo?: string; filial?: string; detalhes?: Record<string, unknown>; tabela?: string;
+  /** Nome e e-mail de quem fez, quando o perfil já não existe (ex.: conta excluída). */
+  nome?: string; email?: string;
 }) {
   try {
-    const { data: p } = await base.from('profiles').select('nome,email').eq('user_id', o.userId).maybeSingle();
+    const { data: p } = o.email ? { data: { nome: o.nome ?? '', email: o.email } } : await base.from('profiles').select('nome,email').eq('user_id', o.userId).maybeSingle();
     await base.from('auditoria_log').insert({
       empresa_id: o.empresaId ?? null, user_id: o.userId, usuario_nome: (p?.nome as string) || (p?.email as string) || null, usuario_email: (p?.email as string) ?? null,
       tabela: o.tabela ?? 'funcao', acao: o.acao, alvo: o.alvo?.slice(0, 160) ?? null, filial: o.filial ?? null, mudancas: o.detalhes ?? null, origem: 'servidor',
