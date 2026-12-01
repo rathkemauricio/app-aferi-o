@@ -109,6 +109,14 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        release { // easyaudit-release-signing
+            if (findProperty('EASYAUDIT_RELEASE_STORE_FILE')) {
+                storeFile file(findProperty('EASYAUDIT_RELEASE_STORE_FILE'))
+                storePassword findProperty('EASYAUDIT_RELEASE_STORE_PASSWORD')
+                keyAlias findProperty('EASYAUDIT_RELEASE_KEY_ALIAS')
+                keyPassword findProperty('EASYAUDIT_RELEASE_KEY_PASSWORD')
+            }
+        }
     }
     buildTypes {
         debug {
@@ -117,7 +125,7 @@ android {
         release {
             // Caution! In production, you need to generate your own keystore file.
             // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.release
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds
@@ -183,5 +191,14 @@ dependencies {
         implementation("com.facebook.react:hermes-android")
     } else {
         implementation jscFlavor
+    }
+}
+
+
+// easyaudit-release-signing: build de release sem a chave própria falha em vez de sair sem assinatura ou com a chave de debug.
+gradle.taskGraph.whenReady { graph ->
+    def release = graph.allTasks.any { it.project == project && it.name.matches(/(assemble|bundle|package)Release/) }
+    if (release && !findProperty('EASYAUDIT_RELEASE_STORE_FILE')) {
+        throw new GradleException('Falta a chave de assinatura do EasyAudit (EASYAUDIT_RELEASE_* em ~/.gradle/gradle.properties).')
     }
 }
