@@ -19,6 +19,31 @@ const file = (p) => path.join(root, p);
 const read = (p) => fs.readFileSync(file(p), 'utf8');
 const write = (p, s) => fs.writeFileSync(file(p), s);
 
+// Chave de assinatura própria (plugins/withReleaseSigning.js): conferida ANTES de mexer na versão.
+const os = require('os');
+function propsGradle() {
+  const p = path.join(process.env.GRADLE_USER_HOME || path.join(os.homedir(), '.gradle'), 'gradle.properties');
+  const out = {};
+  if (fs.existsSync(p)) {
+    for (const l of fs.readFileSync(p, 'utf8').split(/\r?\n/)) {
+      const m = l.match(/^\s*(EASYAUDIT_RELEASE_[A-Z_]+)\s*=\s*(.*?)\s*$/);
+      if (m) out[m[1]] = m[2];
+    }
+  }
+  return out;
+}
+const assinatura = propsGradle();
+const keystore = assinatura.EASYAUDIT_RELEASE_STORE_FILE;
+if (!keystore || !fs.existsSync(keystore) || !assinatura.EASYAUDIT_RELEASE_STORE_PASSWORD) {
+  console.error('\nFalta a chave de assinatura do EasyAudit (EASYAUDIT_RELEASE_* em ~/.gradle/gradle.properties ou o arquivo .keystore).');
+  console.error('Restaure o backup da chave. Gerar uma chave nova obriga desinstalar o app de todos os celulares.');
+  process.exit(1);
+}
+if (!fs.readFileSync(file('android/app/build.gradle'), 'utf8').includes('easyaudit-release-signing')) {
+  console.error('\nO android/app/build.gradle não usa a chave própria (rode "npx expo prebuild -p android" para aplicar plugins/withReleaseSigning.js).');
+  process.exit(1);
+}
+
 const arg = process.argv[2] ?? 'patch';
 const gradlePath = 'android/app/build.gradle';
 let gradle = read(gradlePath);
@@ -93,5 +118,24 @@ if (result.status !== 0) {
 }
 
 const apk = file('android/app/build/outputs/apk/release/app-release.apk');
+
+// Confere que o APK saiu assinado com a chave própria (e não com a de debug).
+const esperado = spawnSync('keytool', ['-list', '-keystore', keystore, '-storepass', assinatura.EASYAUDIT_RELEASE_STORE_PASSWORD, '-alias', assinatura.EASYAUDIT_RELEASE_KEY_ALIAS || 'easyaudit'], { encoding: 'utf8', shell: false });
+const digest = (/SHA-?256\)?:\s*([0-9A-F:]+)/i.exec(esperado.stdout || '') || [])[1]?.replace(/:/g, '').toLowerCase();
+const buildTools = path.join(env.ANDROID_HOME || '', 'build-tools');
+const versoes = fs.existsSync(buildTools) ? fs.readdirSync(buildTools).sort() : [];
+const apksigner = versoes.length ? path.join(buildTools, versoes[versoes.length - 1], isWin ? 'apksigner.bat' : 'apksigner') : null;
+if (digest && apksigner && fs.existsSync(apksigner)) {
+  const v = spawnSync(isWin ? `"${apksigner}"` : apksigner, ['verify', '--print-certs', `"${apk}"`], { encoding: 'utf8', shell: isWin });
+  const noApk = (/SHA-256 digest:\s*([0-9a-f]+)/i.exec(v.stdout || '') || [])[1]?.toLowerCase();
+  if (v.status !== 0 || noApk !== digest) {
+    console.error('\nATENÇÃO: o APK não está assinado com a chave do EasyAudit. Não distribua este arquivo.');
+    process.exit(2);
+  }
+  console.log('\nAssinatura conferida: chave própria do EasyAudit.');
+} else {
+  console.warn('\nNão consegui conferir a assinatura (keytool/apksigner não encontrados).');
+}
+
 console.log(`\nAPK pronto — versão ${version} (versionCode ${code})`);
 console.log(apk);

@@ -40,6 +40,7 @@
         }
       ],
       "./plugins/withCmakeObjectPathMax.js",
+      "./plugins/withReleaseSigning.js",
       [
         "expo-audio",
         {
