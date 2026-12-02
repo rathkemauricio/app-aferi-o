@@ -3,7 +3,7 @@
     "name": "EasyAudit",
     "slug": "postora",
     "scheme": "postora",
-    "version": "1.0.14",
+    "version": "1.0.15",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
@@ -18,8 +18,9 @@
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO"
       ],
+      "googleServicesFile": "./google-services.json",
       "package": "com.mobiletestemauricio.postora",
-      "versionCode": 15
+      "versionCode": 16
     },
     "plugins": [
       "expo-router",
@@ -76,7 +77,7 @@
         "projectId": "2d77110f-dee3-4eaf-9221-68edcfd802e8"
       }
     },
-    "runtimeVersion": "1.0.14",
+    "runtimeVersion": "1.0.15",
     "updates": {
       "url": "https://u.expo.dev/2d77110f-dee3-4eaf-9221-68edcfd802e8",
       "enabled": true,

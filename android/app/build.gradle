@@ -97,8 +97,8 @@ android {
         applicationId 'com.mobiletestemauricio.postora'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 15
-        versionName "1.0.14"
+        versionCode 16
+        versionName "1.0.15"
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
     }
@@ -194,6 +194,7 @@ dependencies {
     }
 }
 
+apply plugin: 'com.google.gms.google-services'
 
 // easyaudit-release-signing: build de release sem a chave própria falha em vez de sair sem assinatura ou com a chave de debug.
 gradle.taskGraph.whenReady { graph ->
