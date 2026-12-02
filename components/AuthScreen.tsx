@@ -302,7 +302,10 @@ function Feedback({ kind, message, nonce }: { kind: 'error' | 'info'; message: s
 
   return (
     <Animated.View style={shake}>
-      <Animated.View entering={FadeInDown.duration(260).easing(EASE_OUT).withInitialValues({ transform: [{ translateY: 6 }] })} style={[s.feedback, isError ? s.feedbackError : s.feedbackInfo]} accessibilityLiveRegion="polite">
+      {/* Na web, a entrada de layout do Reanimated deixa o aviso com position:absolute por cima de "Esqueci a senha"
+          (mesmo caso de enter()): lá ele entra pelo CSS (sobe 6 px e aparece). */}
+      <Animated.View entering={Platform.OS === 'web' ? undefined : FadeInDown.duration(260).easing(EASE_OUT).withInitialValues({ transform: [{ translateY: 6 }] })}
+        {...(Platform.OS === 'web' ? { dataSet: { aviso: '1' } } : {})} style={[s.feedback, isError ? s.feedbackError : s.feedbackInfo]} accessibilityLiveRegion="polite">
         <FbIcon size={16} color={isError ? C.error : C.ok} weight="fill" />
         <Text style={[s.feedbackText, { color: isError ? '#8f1d16' : '#14532d' }]}>{message}</Text>
       </Animated.View>

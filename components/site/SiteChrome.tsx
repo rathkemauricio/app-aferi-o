@@ -68,7 +68,8 @@ export const TIPO_M = tipoSite(false);
 // Na web, a fonte vale para todo texto dentro de <SiteTema> (#site-raiz), inclusive campos e botões do sistema;
 // o logotipo (aria-label "EasyAudit") fica na fonte do app. A Schibsted tem o espaço entre palavras curto: +0,06em.
 // Títulos com quebra balanceada; texto corrido sem viúvas. Superfícies do navegador na marca: seleção em menta, cursor
-// marinho e foco de teclado com anel duplo (marinho rente, menta por fora: aparece no papel e no azul).
+// marinho e foco de teclado com anel duplo (marinho rente, menta por fora: aparece no papel e no azul). Campo preenchido
+// pelo navegador (autofill) sem o fundo azul dele; avisos do login entram pelo CSS ([data-aviso]).
 const CSS_SITE = `
 @font-face{font-family:"Schibsted Grotesk";font-style:normal;font-weight:400 900;font-display:swap;src:url("/fonts/schibsted-grotesk-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
 @font-face{font-family:"Schibsted Grotesk";font-style:normal;font-weight:400 900;font-display:swap;src:url("/fonts/schibsted-grotesk-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
@@ -77,6 +78,10 @@ const CSS_SITE = `
 #site-raiz [dir]:not([role="heading"]){text-wrap:pretty}
 #site-raiz ::selection{background:rgba(95,211,154,.4);color:#0f1f3d}
 #site-raiz input,#site-raiz textarea{caret-color:#0f1f3d}
+#site-raiz input:is(:-webkit-autofill,:autofill){-webkit-text-fill-color:#0f1f3d;transition:background-color 600000s 0s,color 600000s 0s}
+#site-raiz [data-aviso]{animation:site-aviso .26s cubic-bezier(.23,1,.32,1) both}
+@keyframes site-aviso{from{opacity:0;transform:translateY(6px)}}
+@media (prefers-reduced-motion:reduce){#site-raiz [data-aviso]{animation:none}}
 :is(#site-raiz,#site-cookies) :is([role="button"],[role="link"],[role="tab"]):focus-visible{outline:3px solid #5fd39a;outline-offset:2px;box-shadow:0 0 0 2px #0f1f3d;border-radius:999px}
 `;
 if (Platform.OS === 'web' && typeof document !== 'undefined' && !document.getElementById('site-fonte')) {
