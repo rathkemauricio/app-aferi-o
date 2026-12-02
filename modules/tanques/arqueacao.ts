@@ -67,7 +67,8 @@ export function litrosPelaTabela(t: Pick<TabelaArqueacao, 'pontos'>, cm: number)
 export function linhasDoPdf(paginas: Texto[][]): string[] {
   const out: string[] = [];
   for (const textos of paginas) {
-    const ordenados = [...textos].sort((a, b) => b.y - a.y);
+    // "*" solto marca valor corrigido e fica um pouco acima da linha (como expoente): sem ele, o valor não cai na linha de baixo.
+    const ordenados = textos.filter(t => t.s !== '*').sort((a, b) => b.y - a.y);
     const grupos: Texto[][] = [];
     for (const t of ordenados) {
       const g = grupos[grupos.length - 1];
