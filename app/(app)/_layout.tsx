@@ -6,6 +6,7 @@ import { DesktopShell } from '../../components/DesktopShell';
 import { TrocarRede } from '../../components/TrocarRede';
 import { useAuth } from '../../lib/auth';
 import { useCentralDeAvisos } from '../../lib/notificacoes';
+import { usePush } from '../../lib/push';
 import { acompanhando, usePresenca } from '../../lib/presenca';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { flushAll, setAvisoSomenteLeitura, setSyncEnabled, syncAll } from '../../lib/sync';
@@ -22,6 +23,8 @@ export default function AppLayout() {
   // Central de avisos: aviso novo chega ao vivo e aparece também como aviso rápido (fora da tela Avisos).
   const naTelaDeAvisos = pathname === '/avisos';
   useCentralDeAvisos(userId, a => { if (!naTelaDeAvisos) notify(a.titulo, a.corpo, { tom: 'info' }); });
+  // Os mesmos avisos como notificação do celular (app fechado); tocar abre a tela do aviso.
+  usePush(userId);
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     setSyncEnabled(true);

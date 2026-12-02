@@ -8,3 +8,7 @@ web-build/
 supabase/functions/.env
 supabase/.temp/
 supabase/.branches/
+
+# Chave da conta de serviço do Firebase (FCM): só vai para o Expo, nunca para o git.
+*firebase-adminsdk*.json
+fcm-chave*.json

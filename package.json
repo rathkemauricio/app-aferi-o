@@ -17,7 +17,7 @@
     "db:status": "prisma migrate status",
     "email:secrets": "npx supabase secrets set --env-file supabase/functions/.env",
     "email:deploy": "npx supabase functions deploy send-email --no-verify-jwt && npx supabase functions deploy notificar --no-verify-jwt",
-    "functions:deploy": "npx supabase functions deploy google-agenda --no-verify-jwt && npx supabase functions deploy coleta-erp --no-verify-jwt && npx supabase functions deploy notificar --no-verify-jwt && npx supabase functions deploy usuarios --no-verify-jwt && npx supabase functions deploy analise-ia --no-verify-jwt && npx supabase functions deploy excluir-conta --no-verify-jwt && npx supabase functions deploy avisos-email --no-verify-jwt"
+    "functions:deploy": "npx supabase functions deploy google-agenda --no-verify-jwt && npx supabase functions deploy coleta-erp --no-verify-jwt && npx supabase functions deploy notificar --no-verify-jwt && npx supabase functions deploy usuarios --no-verify-jwt && npx supabase functions deploy analise-ia --no-verify-jwt && npx supabase functions deploy excluir-conta --no-verify-jwt && npx supabase functions deploy avisos-email --no-verify-jwt && npx supabase functions deploy push --no-verify-jwt"
   },
   "dependencies": {
     "@expo/log-box": "~58.0.15",
@@ -37,6 +37,7 @@
     "expo-image-manipulator": "~58.0.16",
     "expo-image-picker": "~58.0.10",
     "expo-linking": "~58.0.16",
+    "expo-notifications": "~58.1.10",
     "expo-print": "~58.0.8",
     "expo-router": "~58.0.30",
     "expo-secure-store": "~58.0.2",

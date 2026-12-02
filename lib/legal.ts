@@ -3,7 +3,7 @@
  * Para mudar o texto, edite aqui e atualize ATUALIZADO_EM (a data aparece no topo das páginas).
  * Ao ligar um serviço novo que recebe dados (provedor, integração, IA), inclua-o em "Com quem compartilhamos".
  */
-export const ATUALIZADO_EM = '1º de dezembro de 2026';
+export const ATUALIZADO_EM = '2 de dezembro de 2026';
 export const CONTATO_PRIVACIDADE = 'mauriciotestesdev@gmail.com';
 export const FORO = 'Santa Cruz do Sul, RS';
 
@@ -43,6 +43,7 @@ export const PRIVACIDADE: DocumentoLegal = {
         ['Registro de atividades (rastreabilidade): as ações feitas no sistema (criar, alterar, excluir, entrar), com data, hora, conta e se foi pelo app ou pelo navegador.'],
         ['Presença: enquanto o app está aberto, qual tela a conta está usando e quando foi vista pela última vez, para a empresa ver quem está online e acompanhar coletas ao vivo.'],
         ['Câmera e fotos: usadas só quando você aciona, para ler códigos de barra, tirar fotos de auditoria ou escolher a foto de perfil. A leitura do código de barras acontece no aparelho; só as fotos que você anexa são enviadas. O app não grava áudio e não usa a sua localização.'],
+        ['Notificações no celular: se você permitir, guardamos um identificador do aparelho para enviar os avisos da central (como contagens, auditorias e agenda). Ao sair da conta, o identificador é apagado; você pode desligar as notificações nas configurações do Android.'],
         ['Dados do aparelho guardados localmente: cópias dos dados para uso sem internet, preferências (tema, sons, tamanho das letras) e a sessão de login.'],
         ['Site: com o seu aceite no aviso de cookies, o Google Analytics mede visitas às páginas públicas (páginas vistas, origem da visita, tipo de aparelho e cidade aproximada). Sem aceite, nada é medido. O app e o painel logado não usam ferramentas de análise nem de publicidade.'],
       ],
@@ -65,7 +66,8 @@ export const PRIVACIDADE: DocumentoLegal = {
       itens: [
         ['Supabase: banco de dados, login, arquivos (fotos e relatórios) e funções do servidor.'],
         ['Vercel: hospedagem do site e do painel web.'],
-        ['Expo (EAS): entrega das atualizações do app no celular.'],
+        ['Expo (EAS): entrega das atualizações do app e das notificações no celular.'],
+        ['Google Firebase Cloud Messaging: entrega das notificações no Android (recebe o identificador do aparelho, o título e o texto do aviso).'],
         ['Google: envio dos e-mails do serviço (Gmail); análises de Tempos com o Gemini, que recebe as medições de tempo, as atividades e os setores, sem e-mails nem senhas; Google Agenda, só para quem conecta a própria agenda; e Google Analytics no site, com consentimento.'],
         ['Sistemas da própria empresa cliente, como o ERP, quando ela configura a integração das contagens.'],
       ],

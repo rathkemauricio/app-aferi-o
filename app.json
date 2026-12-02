@@ -39,6 +39,14 @@
           "recordAudioAndroid": false
         }
       ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notificacao.png",
+          "color": "#0f1f3d",
+          "defaultChannel": "avisos"
+        }
+      ],
       "./plugins/withCmakeObjectPathMax.js",
       "./plugins/withReleaseSigning.js",
       [

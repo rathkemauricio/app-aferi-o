@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 import { registrarEvento } from './rastro';
 import { supabase } from './supabase';
 import { sairPresenca } from './presenca';
+import { removerPush } from './push';
 import { flushAll, isSyncEnabled, resetAll, setSomenteLeitura, syncAll } from './sync';
 
 /** Contas que já registraram a entrada nesta abertura do app. */
@@ -160,7 +161,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { setPerfilPronto(false); void recarregarPerfil(); }, [recarregarPerfil]);
 
-  const signOut = useCallback(async () => { await sairPresenca(); await supabase?.auth.signOut(); }, []);
+  const signOut = useCallback(async () => { await sairPresenca(); await removerPush(); await supabase?.auth.signOut(); }, []);
   const visitar = useCallback(async (empresaId: string | null, editar = false) => {
     if (!supabase) return 'Sem servidor configurado.';
     // Envia o que estiver pendente antes: ao trocar de rede o cache do aparelho é limpo.
