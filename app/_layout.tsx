@@ -15,6 +15,7 @@ import { ThemeContext, ThemeProvider } from '../ui/theme';
 import { Zoom } from '../ui/zoom';
 import { AvisoAtualizacao } from '../components/AvisoAtualizacao';
 import { SemServidor } from '../components/SemServidor';
+import { TelaComErro } from '../components/TelaComErro';
 import { AnalyticsDoSite } from '../components/site/AnalyticsDoSite';
 
 // Evita que o navegador trate a página como inglês e ofereça/aplique tradução automática.
@@ -46,7 +47,8 @@ function Shell() {
 
   return <>
     <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
+    {/* Tela que quebra ao abrir (ou pedaço de código de uma versão antiga do site) mostra uma saída em vez de ficar em branco. */}
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} unstable_screenErrorBoundary={TelaComErro}>
       {/* Destinos explícitos quando a guarda falha (o padrão do Expo Router é a primeira rota livre pelo nome do arquivo). */}
       <Stack.Protected guard={liberado} redirectTo={logado ? '/aguardando' : paraVisitante}>
         <Stack.Screen name="(app)" />
