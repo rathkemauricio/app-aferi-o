@@ -167,7 +167,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { void recarregarPerfil(); }, [recarregarPerfil]);
 
-  const signOut = useCallback(async () => { await sairPresenca(); await removerPush(); await supabase?.auth.signOut(); }, []);
+  // "Sair" encerra só a sessão deste aparelho (o padrão do Supabase encerraria em todos os aparelhos da conta).
+  const signOut = useCallback(async () => { await sairPresenca(); await removerPush(); await supabase?.auth.signOut({ scope: 'local' }); }, []);
   const visitar = useCallback(async (empresaId: string | null, editar = false) => {
     if (!supabase) return 'Sem servidor configurado.';
     // Envia o que estiver pendente antes: ao trocar de rede o cache do aparelho é limpo.
