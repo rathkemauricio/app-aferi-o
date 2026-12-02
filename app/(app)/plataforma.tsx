@@ -77,7 +77,9 @@ export default function PlataformaScreen() {
     (p?.data ?? []).forEach((x: { empresa_id: string | null }) => { if (x.empresa_id) n[x.empresa_id] = (n[x.empresa_id] ?? 0) + 1; });
     setOnline(n);
   }, []);
-  const atualizar = async (body: Record<string, unknown>, ok: string) => {
+  // Carrega as redes ao abrir a tela (e de novo quando a conta é reconhecida como dono).
+  useEffect(() => { if (dono) void carregar(); }, [dono, carregar]);
+  const atualizar =async (body: Record<string, unknown>, ok: string) => {
     setSalvando(true);
     const r = await chamar({ acao: 'atualizar', ...body });
     setSalvando(false);

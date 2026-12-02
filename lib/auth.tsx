@@ -75,7 +75,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [userId, setUserId] = useState<string | null>(null);
   const [papel, setPapel] = useState<Papel | null>(null);
   const [ativo, setAtivo] = useState(!supabase);
-  const [perfilPronto, setPerfilPronto] = useState(!supabase);
+  // Conta cujo perfil já foi carregado (undefined = nenhuma). O perfil só conta como pronto para a conta logada agora:
+  // sem isso, ao abrir um link direto, as guardas rodavam com o perfil "pronto" de antes da sessão e mandavam para o início.
+  const [perfilDe, setPerfilDe] = useState<string | null | undefined>(undefined);
+  const perfilPronto = !supabase || perfilDe === userId;
   const [modulos, setModulos] = useState<string[]>([]);
   const [nome, setNome] = useState('');
   const [avatar, setAvatar] = useState<string | null>(null);
@@ -99,7 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const recarregarPerfil = useCallback(async () => {
-    if (!supabase || !userId) { setPapel(null); setFilialConta(null); setModulos([]); setNome(''); setAvatar(null); setEmpresa(null); setDono(false); setAtivo(!supabase); setPerfilPronto(!supabase || !userId); return; }
+    if (!supabase || !userId) { setPapel(null); setFilialConta(null); setModulos([]); setNome(''); setAvatar(null); setEmpresa(null); setDono(false); setAtivo(!supabase); setPerfilDe(userId); return; }
     const { data, error } = await supabase.from('profiles').select('papel,ativo,modulos,nome,avatar,empresa_id,filial_id,visitando,visita_edita,empresas(id,nome,status,modulos,limite_contas,plano_id)').eq('user_id', userId).maybeSingle();
     let perfil: PerfilCache | null;
     if (error) {
@@ -153,13 +156,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Perfil guardado antes da versão com empresas (sem o campo): vale só a liberação da conta (uso offline continua).
     setAtivo(perfil ? perfil.ativo && (perfil.empresa === undefined || perfil.empresa?.status === 'ativa') : !!error);
     setModulos(perfil?.modulos ?? []); setNome(perfil?.nome ?? ''); setAvatar(perfil?.avatar ?? null); setEmpresa(perfil?.empresa ?? null);
-    setPerfilPronto(true);
+    setPerfilDe(userId);
     if (!error) void supabase.rpc('sou_dono').then(r => setDono(r.data === true), () => undefined);
     // Rastreabilidade: uma entrada por abertura do app/navegador (não a cada recarga do perfil).
     if (!error && perfil?.ativo && !JA_ENTROU.has(userId)) { JA_ENTROU.add(userId); registrarEvento('entrou', Platform.OS === 'web' ? 'navegador' : 'app'); }
   }, [userId]);
 
-  useEffect(() => { setPerfilPronto(false); void recarregarPerfil(); }, [recarregarPerfil]);
+  useEffect(() => { void recarregarPerfil(); }, [recarregarPerfil]);
 
   const signOut = useCallback(async () => { await sairPresenca(); await removerPush(); await supabase?.auth.signOut(); }, []);
   const visitar = useCallback(async (empresaId: string | null, editar = false) => {
