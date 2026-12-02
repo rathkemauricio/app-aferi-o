@@ -343,6 +343,11 @@ async function atualizar(body: Record<string, unknown>, origem: string) {
   if (!Object.keys(mudar).length) return json(200, { ok: true });
   const { error } = await admin.from('empresas').update(mudar).eq('id', id);
   if (error) throw new Error(error.message);
+  // Rede deixou de estar ativa: quem a visitava (o dono) volta para a própria rede; senão a conta dele
+  // ficaria presa numa rede suspensa e não conseguiria mais entrar.
+  if (mudar.status && mudar.status !== 'ativa') {
+    await admin.from('profiles').update({ visitando: null, visita_edita: false }).eq('visitando', id);
+  }
 
   if (mudar.status === 'ativa' && atual.status !== 'ativa') {
     const { data: adms } = await admin.from('profiles').select('email,nome').eq('empresa_id', id).eq('papel', 'admin').eq('ativo', true);

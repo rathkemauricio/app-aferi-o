@@ -116,7 +116,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       let emVisita = false;
       if (visitando && visitando !== emp?.id) {
         const r = await supabase.from('empresas').select('id,nome,status,modulos,limite_contas,plano_id').eq('id', visitando).maybeSingle();
-        if (r.data) { emp = r.data as unknown as Empresa; emVisita = true; }
+        // Rede visitada suspensa (ou aguardando): ignora a visita e fica na própria rede, para não travar a entrada.
+        if (r.data && (r.data as { status?: string }).status === 'ativa') { emp = r.data as unknown as Empresa; emVisita = true; }
+        // Encerra a visita também no servidor (lá a rede da conta ainda seria a visitada).
+        else void supabase.functions.invoke('empresas', { body: { acao: 'visitar', empresa_id: null } }).catch(() => undefined);
       }
       perfil = {
         papel: (data?.papel as Papel) ?? 'usuario', ativo: !!data?.ativo, modulos: Array.isArray(data?.modulos) ? (data.modulos as string[]) : [],
