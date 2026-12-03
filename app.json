@@ -3,7 +3,7 @@
     "name": "EasyAudit",
     "slug": "postora",
     "scheme": "postora",
-    "version": "1.0.15",
+    "version": "1.0.16",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
@@ -20,7 +20,7 @@
       ],
       "googleServicesFile": "./google-services.json",
       "package": "com.mobiletestemauricio.postora",
-      "versionCode": 16
+      "versionCode": 17
     },
     "plugins": [
       "expo-router",
@@ -50,7 +50,7 @@
       ],
       "./plugins/withCmakeObjectPathMax.js",
       "./plugins/withReleaseSigning.js",
-      "./plugins/withAsyncStorageSize.js",
+      "./plugins/withPropriedadesAndroid.js",
       [
         "expo-audio",
         {
@@ -78,7 +78,7 @@
         "projectId": "2d77110f-dee3-4eaf-9221-68edcfd802e8"
       }
     },
-    "runtimeVersion": "1.0.15",
+    "runtimeVersion": "1.0.16",
     "updates": {
       "url": "https://u.expo.dev/2d77110f-dee3-4eaf-9221-68edcfd802e8",
       "enabled": true,
