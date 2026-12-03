@@ -6,6 +6,7 @@ import { ArrowLeftIcon, CalendarBlankIcon, CaretRightIcon, CheckCircleIcon, Chec
 import { Button, Card, ChoiceChips, confirmAction, EmptyState, Field, IconButton, IconTile, ListRow, MarcaModulo, notify, SectionHeader, Sheet, Skeleton, Stat, StatusPill, Steps, type Tone } from '../../ui/kit';
 import { createTypography, pageMaxWidth, radius, space, ThemeContext, type ThemeColors, tint } from '../../ui/theme';
 import { BotaoVoltar } from '../../ui/voltar';
+import { Relogio } from '../../ui/relogio';
 import { useRouter } from 'expo-router';
 import { useAuth, useUsuarioLogado } from '../../lib/auth';
 import { useAtividade } from '../../lib/presenca';
@@ -130,7 +131,6 @@ export default function AfericoesModule() {
   const [importVisible, setImportVisible] = useState(false);
   const [importText, setImportText] = useState('');
   const [flowStarted, setFlowStarted] = useState<number | null>(null);
-  const [flowNow, setFlowNow] = useState(Date.now());
   const { colors } = useContext(ThemeContext);
   const textStyles = useMemo(() => createTypography(colors), [colors]);
   const s = useMemo(() => createScreenStyles(colors), [colors]);
@@ -195,7 +195,6 @@ export default function AfericoesModule() {
       }
     }).catch(() => notify('Erro', 'Não foi possível carregar os dados salvos.')).finally(() => setSessionLoaded(true));
   }, []);
-  useEffect(() => { if (flowStarted === null) return; const i = setInterval(() => setFlowNow(Date.now()), 100); return () => clearInterval(i); }, [flowStarted]);
 
   /** Grava apenas o que mudou: dados da filial (admin), equipamentos da filial e inspeções novas ou alteradas. */
   const persist = useCallback(async (next: DashboardData) => {
@@ -710,7 +709,7 @@ export default function AfericoesModule() {
                   {criterion === 'Des. 60s' && value !== 'NA' && (
                     <View style={s.timer}>
                       <TimerIcon size={20} color={colors.textMuted} />
-                      <Text style={s.timerText}>{flowStarted === null ? '0,0 s' : ((flowNow - flowStarted) / 1000).toFixed(1).replace('.', ',') + ' s'}</Text>
+                      <Relogio ativo={flowStarted !== null} style={s.timerText} texto={agora => (flowStarted === null ? '0,0 s' : ((agora - flowStarted) / 1000).toFixed(1).replace('.', ',') + ' s')} />
                       <Button title={flowStarted === null ? 'Iniciar' : 'Parar e salvar'} icon={flowStarted === null ? PlayIcon : StopIcon} variant={flowStarted === null ? 'secondary' : 'primary'} size="sm"
                         onPress={() => {
                           if (flowStarted === null) { setFlowStarted(Date.now()); return; }

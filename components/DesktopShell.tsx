@@ -195,7 +195,9 @@ export function DesktopShell({ children }: { children: ReactNode }) {
               <Grupo texto={g.titulo} p={p} larg={larg} />
               {g.itens.map(item => {
                 const chave = String(item.route);
-                return <ItemMenu key={chave} item={item} chave={chave} ativo={chave === ativaKey} p={p} larg={larg} indice={indice++} reduz={reduz} onIr={r => router.push(r)} onMedir={medir} />;
+                // Singular: módulo já aberto volta para a frente em vez de abrir outra cópia (na web as telas da pilha
+                // ficam montadas, escondidas, e continuavam recalculando a cada sincronização).
+                return <ItemMenu key={chave} item={item} chave={chave} ativo={chave === ativaKey} p={p} larg={larg} indice={indice++} reduz={reduz} onIr={r => router.push(r, { dangerouslySingular: true })} onMedir={medir} />;
               })}
             </Fragment>
           ) : null))}

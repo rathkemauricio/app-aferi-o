@@ -50,6 +50,7 @@
       ],
       "./plugins/withCmakeObjectPathMax.js",
       "./plugins/withReleaseSigning.js",
+      "./plugins/withAsyncStorageSize.js",
       [
         "expo-audio",
         {

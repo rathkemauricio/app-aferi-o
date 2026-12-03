@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Platform } from 'react-native';
 import { useFiliais } from '../../lib/data';
 import { supabase } from '../../lib/supabase';
-import { Collection, combinedStatus, useCollection } from '../../lib/sync';
+import { apagarCacheSemPendencias, Collection, combinedStatus, useCollection } from '../../lib/sync';
 import type { ItemBarras } from './barras';
 import { type BaseBarras, type Classe, type ClasseCategoria, type Coleta, type Contagem, horaAgora, type Inventario, type Produto, type Rodada } from './model';
 
@@ -223,12 +223,19 @@ export async function apagarCopiaLocal(inv: string) {
   const n = Number(await AsyncStorage.getItem(`${chaveProd(inv)}.n`).catch(() => null)) || 0;
   await AsyncStorage.multiRemove([`${chaveProd(inv)}.n`, ...Array.from({ length: n }, (_, i) => `${chaveProd(inv)}.${i}`)]).catch(() => undefined);
 }
-/** Apaga as cópias locais de inventários que não estão abertos (encerrados, excluídos ou de outros aparelhos). */
+/**
+ * Apaga as cópias locais de inventários que não estão abertos (encerrados, excluídos ou de outros aparelhos): a lista
+ * de produtos e as leituras. Leituras ainda não enviadas ao servidor ficam (apagarCacheSemPendencias confere).
+ */
 export async function limparCopiasAntigas(abertos: Set<string>) {
   const prefixo = 'nevoeiro.coleta.produtos.';
+  const prefColetas = 'nevoeiro.coleta.coletas.';
   const chaves = await AsyncStorage.getAllKeys().catch(() => [] as readonly string[]);
   const invs = new Set(chaves.filter(k => k.startsWith(prefixo)).map(k => k.slice(prefixo.length).replace(/\.(n|\d+)$/, '')));
   for (const id of invs) if (!abertos.has(id)) await apagarCopiaLocal(id);
+  // Leituras: índice em `${prefColetas}${inv}`, partes em `…#g.i` e diário em `…~diario` (lib/sync.ts).
+  const comLeituras = new Set(chaves.filter(k => k.startsWith(prefColetas)).map(k => k.slice(prefColetas.length).replace(/(#.*|~diario)$/, '')));
+  for (const id of comLeituras) if (!abertos.has(id) && !coletasPorInv.has(id)) await apagarCacheSemPendencias(`${prefColetas}${id}`);
 }
 /** Envia ao servidor as coletas, contagens e o inventário. Devolve quantos registros ficaram pendentes (sem internet). */
 export async function salvarNoServidor(inv: string) {

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useContext, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { createTypography, pageMaxWidth, radius, space, ThemeContext, type ThemeColors } from '../../ui/theme';
 import { type Atividade, num } from './model';
@@ -9,18 +9,6 @@ export function useLook() {
   const t = useMemo(() => createTypography(colors), [colors]);
   const s = useMemo(() => createStyles(colors), [colors]);
   return { colors, mode, t, s };
-}
-
-/** Relógio para exibir cronômetros. Só fica ativo quando há algo rodando. */
-export function useNow(active: boolean) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
-    const i = setInterval(() => setNow(Date.now()), 100);
-    return () => clearInterval(i);
-  }, [active]);
-  return now;
 }
 
 /** Botões de atividade. `destaque` marca a próxima etapa sugerida; `feitas` aparecem esmaecidas. */

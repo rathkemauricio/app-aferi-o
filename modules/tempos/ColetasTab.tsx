@@ -26,7 +26,8 @@ import { Deslizavel } from './Deslizavel';
 import { ops } from './ops';
 import { progressoFilial, setoresDasEtapas } from './calc';
 import { type ColetasView, finalizarFilial, finalizada, reabrirFilial, sequenciaDe, setorDoCiclo, setoresDoTipo, statusDaFilial, tipoDe, type TmData } from './store';
-import { ActivityPicker, useLook, useNow } from './ui';
+import { ActivityPicker, useLook } from './ui';
+import { Relogio } from '../../ui/relogio';
 
 type Nav = { push: (v: ColetasView) => void; pop: () => void };
 
@@ -269,7 +270,8 @@ export function ColetaScreen({ data, nav, coletaId }: { data: TmData; nav: Nav; 
   const [form, setForm] = useState<ColetaForm | null>(null);
   const c = data.coletas.find(x => x.id === coletaId);
   const abertos = data.rascunhos.filter(a => a.coleta_id === coletaId);
-  const now = useNow(abertos.length > 0);
+  // Cronômetros: cada <Relogio> se redesenha sozinho (a tela não é refeita 10 vezes por segundo).
+  const rodando = abertos.length > 0;
   // Outras pessoas cronometrando nesta mesma coleta (os deste aparelho já aparecem como cartões abaixo).
   const deles = useAoVivo(data).filter(v => v.coleta === coletaId && !v.meu);
   const agoraVivo = useSegundo(deles.length > 0);
@@ -313,7 +315,7 @@ export function ColetaScreen({ data, nav, coletaId }: { data: TmData; nav: Nav; 
             <View style={s.row}>
               <View style={[s.liveDot, pausado && { backgroundColor: colors.warning }]} />
               <Text style={[t.bodyStrong, s.flex]}>{`${nome} ${pausado ? (a.tipo === 'completo' ? 'pausado' : 'pausada') : 'em andamento'}`}</Text>
-              <Text style={[s.clockSmall, pausado && { color: colors.warning }]}>{fmtCrono(duracaoAtendimento(a, now))}</Text>
+              <Relogio ativo={rodando} style={[s.clockSmall, pausado && { color: colors.warning }]} texto={agora => fmtCrono(duracaoAtendimento(a, agora))} />
             </View>
             <Text style={t.caption}>{[tipoColeta === 'cd' ? '' : nomeVeiculo(data, a.veiculo), resumoEtapas(data, a)].filter(Boolean).join(' · ')}</Text>
             <Button title="Continuar" icon={PlayIcon} onPress={() => nav.push({ name: 'atendimento', coletaId, atendimentoId: a.id })} />
@@ -374,7 +376,8 @@ export function AtendimentoScreen({ data, nav, coletaId, atendimentoId }: { data
   const a = rascunho ?? data.atendimentos.find(x => x.id === atendimentoId) ?? null;
   const aberta = a ? etapaAberta(a) : null;
   const pausada = aberta ? etapaPausada(aberta) : false;
-  const now = useNow(!!aberta && !pausada);
+  // Cronômetros: cada <Relogio> se redesenha sozinho (a tela não é refeita 10 vezes por segundo).
+  const rodando = !!aberta && !pausada;
   const [verTodas, setVerTodas] = useState(false);
   // Quem está online / ao vivo: o envio da cronometragem fica no TemposModule (vale em qualquer tela do módulo).
   // Coleta de todos os setores: o setor de cada etapa sai da atividade cronometrada.
@@ -423,7 +426,7 @@ export function AtendimentoScreen({ data, nav, coletaId, atendimentoId }: { data
 
     <Card>
       <Text style={t.caption}>Tempo total{a.tipo === 'completo' ? ' (soma das etapas, sem pausas)' : ''}</Text>
-      <Text style={s.clock}>{fmtCrono(duracaoAtendimento(a, now))}</Text>
+      <Relogio ativo={rodando} style={s.clock} texto={agora => fmtCrono(duracaoAtendimento(a, agora))} />
     </Card>
 
     {aberta && (
@@ -432,9 +435,9 @@ export function AtendimentoScreen({ data, nav, coletaId, atendimentoId }: { data
           <View style={[s.liveDot, pausada && { backgroundColor: colors.warning }]} />
           <Text style={[t.section, s.flex]} numberOfLines={2}>{nomeAtv(data, aberta.atividade_id)}</Text>
         </View>
-        <Text style={t.caption}>Iniciada às {horaBR(aberta.inicio)}{aberta.pausas.length ? ` · pausas ${fmtDur(pausaSeg(aberta, now))}` : ''}</Text>
+        <Text style={t.caption}>Iniciada às {horaBR(aberta.inicio)}{aberta.pausas.length ? <Relogio ativo={rodando} texto={agora => ` · pausas ${fmtDur(pausaSeg(aberta, agora))}`} /> : null}</Text>
         {ciclo && setores[setores.length - 1] ? <View style={s.row}><StatusPill label={`Setor: ${setores[setores.length - 1]}`} tone="accent" /></View> : null}
-        <Text style={[s.clock, { color: pausada ? colors.warning : colors.accentText }]}>{fmtCrono(duracaoEtapa(aberta, now))}</Text>
+        <Relogio ativo={rodando} style={[s.clock, { color: pausada ? colors.warning : colors.accentText }]} texto={agora => fmtCrono(duracaoEtapa(aberta, agora))} />
         <View style={s.twoCol}>
           <Button title={pausada ? 'Retomar' : 'Pausar'} icon={pausada ? PlayIcon : TimerIcon} variant="secondary" style={s.flex} onPress={() => (pausada ? ops.retomar(a.id) : ops.pausar(a.id))} />
           <Button title={a.tipo === 'isolada' ? 'Finalizar' : 'Finalizar etapa'} icon={StopIcon} style={s.flex} onPress={() => ops.finalizarEtapa(a.id)} />
@@ -465,11 +468,11 @@ export function AtendimentoScreen({ data, nav, coletaId, atendimentoId }: { data
               <Text style={t.bodyStrong} numberOfLines={1}>{nomeAtv(data, e.atividade_id)}</Text>
               <Text style={[t.caption, s.mono]}>
                 {e.inicio ? `${horaBR(e.inicio)} até ${e.fim ? horaBR(e.fim) : 'agora'}` : 'Sem horário (importado)'}
-                {e.pausas.length ? ` · pausas ${fmtDur(pausaSeg(e, now))}` : ''}
+                {e.pausas.length ? <Relogio ativo={rodando && !e.fim} texto={agora => ` · pausas ${fmtDur(pausaSeg(e, agora))}`} /> : null}
                 {ciclo && setores[i] ? ` · ${setores[i]}` : ''}
               </Text>
             </View>
-            <Text style={s.clockSmall}>{fmtCrono(duracaoEtapa(e, now))}</Text>
+            {e.fim ? <Text style={s.clockSmall}>{fmtCrono(duracaoEtapa(e))}</Text> : <Relogio ativo={rodando} style={s.clockSmall} texto={agora => fmtCrono(duracaoEtapa(e, agora))} />}
             {e.fim ? <IconButton icon={XIcon} tone="danger" label="Remover etapa"
               onPress={() => confirmAction('Remover etapa?', nomeAtv(data, e.atividade_id), 'Remover', () => (emAndamento ? ops.removerEtapaRascunho(a.id, e.ordem) : ops.removerEtapaFinalizado(a, e.ordem)))} /> : null}
           </View>

@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
+import { AppState, Platform } from 'react-native';
 import { supabase } from './supabase';
 
 /**
@@ -10,23 +11,67 @@ import { supabase } from './supabase';
  * - Leitura incremental: busca apenas linhas com updated_at maior que o último valor recebido
  *   (o servidor define updated_at por gatilho, então o relógio do aparelho não interfere).
  * - Exclusão é lógica (deleted_at), para que outros aparelhos percebam a remoção na leitura incremental.
+ *
+ * Gravação no aparelho sem travar a tela (dez/2026): antes, cada alteração (cada bipe da contagem) regravava a coleção
+ * inteira num valor só. Agora:
+ * - Cópia completa em partes de até PARTE caracteres (o Android não lê de volta um valor acima de ~2 MB), na chave
+ *   `${chave}#${geracao}.${i}`, com um índice na própria chave da coleção (geração, partes, cursor e fila de envio).
+ * - Entre uma cópia completa e outra, só um diário com as linhas que mudaram (`${chave}~diario`), que vale apenas
+ *   para a geração em que foi escrito. Quando o diário fica grande, sai uma cópia completa nova e ele recomeça.
+ * - Gravações seguidas são juntadas (GRAVAR_DEPOIS) e feitas uma por vez, na ordem; ao ir para segundo plano ou
+ *   fechar a página, o que estava esperando é gravado na hora.
+ * - Formato antigo (um valor só com items/outbox) continua sendo lido e vira o novo na primeira gravação.
  */
 export type SyncRow = { id: string; updated_at?: string; deleted_at?: string | null };
 export type SyncStatus = 'local' | 'idle' | 'syncing' | 'ok' | 'error';
 
-type Persisted<T> = { items: T[]; cursor: string | null; cursorId?: string | null; outbox: T[] };
+/** Formato antigo: tudo num valor só. */
+type PersistidoV1<T> = { items: T[]; cursor: string | null; cursorId?: string | null; outbox: T[] };
+/**
+ * Índice da cópia completa. Fila de envio: `pendentes` são ids cuja linha a enviar é a mesma da lista;
+ * `tumbas`, as que não estão na lista (exclusões ainda não enviadas), guardadas inteiras.
+ */
+type Indice<T> = { v: 2; geracao: number; partes: number; cursor: string | null; cursorId: string | null; pendentes: string[]; tumbas: T[] };
+/** Diário: linhas que mudaram desde a cópia completa da mesma geração (null = saiu da lista) e o estado da fila. */
+type Diario<T> = { geracao: number; mudou: [string, T | null][]; cursor: string | null; cursorId: string | null; pendentes: string[]; tumbas: T[] };
 type Options = {
   table: string;
   storageKey: string;
   filter?: (q: any) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
   /** Tabela sem coluna deleted_at (ex.: service_records): não envia esse campo. */
   softDelete?: boolean;
-}; 
+};
 
 const PAGE = 1000;
 const FLUSH_DELAY = 1500;
+/** Junta alterações seguidas (ex.: leituras do coletor) numa gravação só. */
+const GRAVAR_DEPOIS = 400;
+/** Acima disto o diário vira cópia completa (linhas alteradas / tamanho do texto). */
+const DIARIO_MAX_LINHAS = 300;
+const DIARIO_MAX_TEXTO = 400_000;
+/** Tamanho de cada parte da cópia completa, em caracteres (texto acentuado pode ocupar até 3 bytes por caractere). */
+const PARTE = 500_000;
+/** Depois de uma cópia completa que falhou (armazenamento cheio), o diário segue sozinho por este tempo. */
+const ESPERA_APOS_FALHA = 30_000;
 let syncEnabled = false; // ligado pela casca quando há sessão com acesso
 const registry: Collection<SyncRow>[] = [];
+
+const chaveParte = (base: string, geracao: number, i: number) => `${base}#${geracao}.${i}`;
+const chaveDiario = (base: string) => `${base}~diario`;
+/** Chaves do aparelho que pertencem à coleção gravada em `base`. */
+const ehDaColecao = (base: string, k: string) => k === base || k === chaveDiario(base) || k.startsWith(`${base}#`);
+/** Corta o texto em partes sem separar um par substituto (emoji) entre duas delas. */
+function fatiar(texto: string, tamanho: number) {
+  const partes: string[] = [];
+  for (let i = 0; i < texto.length;) {
+    let fim = Math.min(texto.length, i + tamanho);
+    const c = texto.charCodeAt(fim - 1);
+    if (fim < texto.length && c >= 0xd800 && c <= 0xdbff) fim--;
+    partes.push(texto.slice(i, fim));
+    i = fim;
+  }
+  return partes;
+}
 
 export class Collection<T extends SyncRow> {
   private items = new Map<string, T>();
@@ -43,7 +88,13 @@ export class Collection<T extends SyncRow> {
    * mais antigos que esse cursor (foi o que fez as filiais sumirem ao entrar em outra rede, em 23/11/2026).
    */
   private epoca = 0;
+  /**
+   * Versão dos dados: muda quando a lista muda (ou na primeira leitura do servidor), não a cada troca de status.
+   * Telas com useMemo([snap.list]) ou efeitos com [snap.version] não recalculam à toa a cada sincronização.
+   */
   private version = 0;
+  private listaSuja = true;
+  private versaoNova = false;
   private snapshot: { list: T[]; version: number; loaded: boolean; status: SyncStatus; pending: number } =
     { list: [], version: 0, loaded: false, status: 'local', pending: 0 };
   loaded = false;
@@ -52,17 +103,36 @@ export class Collection<T extends SyncRow> {
   pulledOnce = false;
   private loading: Promise<void>;
 
+  /* Gravação no aparelho (ver o comentário do topo). */
+  /** Geração e número de partes da cópia completa gravada. */
+  private geracao = 0;
+  private partes = 0;
+  /** Sem cópia completa no formato novo ainda (coleção nova, formato antigo ou cache limpo): a próxima é completa. */
+  private precisaCompleta = true;
+  /** Linhas alteradas desde a cópia completa (vão no diário). */
+  private mudadas = new Set<string>();
+  /** Há algo ainda não gravado no aparelho. */
+  private sujo = false;
+  private timerGravar: ReturnType<typeof setTimeout> | null = null;
+  /** Gravações uma por vez, na ordem. */
+  private fila: Promise<void> = Promise.resolve();
+  private completaFalhouEm = 0;
+
   constructor(private opts: Options) {
     this.loading = this.load();
     registry.push(this as unknown as Collection<SyncRow>);
+    ouvirSaida();
   }
 
   /* ---------- Assinatura para React ---------- */
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   getSnapshot = () => this.snapshot;
   private emit() {
-    this.version++;
-    this.snapshot = { list: [...this.items.values()], version: this.version, loaded: this.loaded, status: this.status, pending: this.outbox.size };
+    // A lista só é refeita quando as linhas mudaram: troca de status ("sincronizando" → "ok") mantém a mesma lista.
+    if (this.listaSuja || this.versaoNova) this.version++;
+    const list = this.listaSuja ? [...this.items.values()] : this.snapshot.list;
+    this.listaSuja = false; this.versaoNova = false;
+    this.snapshot = { list, version: this.version, loaded: this.loaded, status: this.status, pending: this.outbox.size };
     this.listeners.forEach(fn => fn());
     recalcularAtividade();
   }
@@ -70,25 +140,129 @@ export class Collection<T extends SyncRow> {
 
   /* ---------- Persistência local ---------- */
   private async load() {
+    const base = this.opts.storageKey;
     try {
-      const raw = await AsyncStorage.getItem(this.opts.storageKey);
+      const raw = await AsyncStorage.getItem(base);
       if (raw) {
-        const p = JSON.parse(raw) as Persisted<T>;
-        p.items.forEach(i => this.items.set(i.id, i));
-        p.outbox.forEach(i => this.outbox.set(i.id, i));
-        this.cursor = p.cursor;
-        this.cursorId = p.cursorId ?? null;
+        const p = JSON.parse(raw) as PersistidoV1<T> | Indice<T>;
+        if ('v' in p && p.v === 2) await this.lerV2(p);
+        else {
+          const v1 = p as PersistidoV1<T>;
+          v1.items.forEach(i => this.items.set(i.id, i));
+          v1.outbox.forEach(i => this.outbox.set(i.id, i));
+          this.cursor = v1.cursor;
+          this.cursorId = v1.cursorId ?? null;
+          this.sujo = true; // passa para o formato novo
+        }
       }
-    } catch { /* cache corrompido: começa vazio e a leitura do servidor repõe */ }
+    } catch {
+      // Cache corrompido: começa vazio e a leitura do servidor repõe.
+      this.items.clear(); this.outbox.clear(); this.mudadas.clear(); this.cursor = null; this.cursorId = null;
+      this.precisaCompleta = true; this.sujo = true;
+    }
     this.loaded = true;
+    this.listaSuja = true;
     this.emit();
+    if (this.sujo) this.gravarDepois();
+  }
+  private async lerV2(ind: Indice<T>) {
+    const base = this.opts.storageKey;
+    const chaves = Array.from({ length: ind.partes }, (_, i) => chaveParte(base, ind.geracao, i));
+    const pares = await AsyncStorage.multiGet([...chaves, chaveDiario(base)]);
+    const textos = pares.slice(0, ind.partes).map(([, v]) => v);
+    if (textos.some(t => t === null)) throw new Error('Parte do cache ausente.');
+    const lista = ind.partes ? (JSON.parse(textos.join('')) as T[]) : [];
+    lista.forEach(i => this.items.set(i.id, i));
+    let { cursor, cursorId, pendentes, tumbas } = ind;
+    const rawDiario = pares[ind.partes]?.[1];
+    if (rawDiario) {
+      const d = JSON.parse(rawDiario) as Diario<T>;
+      if (d.geracao === ind.geracao) {
+        // O diário é cumulativo: as linhas voltam para `mudadas` e seguem nos próximos diários.
+        d.mudou.forEach(([id, v]) => { if (v) this.items.set(id, v); else this.items.delete(id); this.mudadas.add(id); });
+        ({ cursor, cursorId, pendentes, tumbas } = d);
+      }
+    }
+    this.cursor = cursor;
+    this.cursorId = cursorId ?? null;
+    pendentes.forEach(id => { const v = this.items.get(id); if (v) this.outbox.set(id, v); });
+    tumbas.forEach(t => this.outbox.set(t.id, t));
+    this.geracao = ind.geracao;
+    this.partes = ind.partes;
+    this.precisaCompleta = false;
   }
   whenLoaded() { return this.loading; }
   /** Chave do cache deste aparelho. */
   get chave() { return this.opts.storageKey; }
-  private save() {
-    const p: Persisted<T> = { items: [...this.items.values()], cursor: this.cursor, cursorId: this.cursorId, outbox: [...this.outbox.values()] };
-    void AsyncStorage.setItem(this.opts.storageKey, JSON.stringify(p)).catch(() => undefined);
+  /** A chave do aparelho é desta coleção (índice, partes ou diário)? */
+  ehMinha(k: string) { return ehDaColecao(this.opts.storageKey, k); }
+
+  /** Pede para gravar no aparelho; alterações seguidas viram uma gravação só. */
+  private gravarDepois(ids?: Iterable<string>) {
+    if (ids) for (const id of ids) this.mudadas.add(id);
+    this.sujo = true;
+    if (this.timerGravar) return;
+    this.timerGravar = setTimeout(() => { this.timerGravar = null; void this.gravarJa(); }, GRAVAR_DEPOIS);
+  }
+  /** Grava agora o que estiver esperando (app indo para segundo plano, página fechando, troca de rede). */
+  gravarJa(): Promise<void> {
+    if (this.timerGravar) { clearTimeout(this.timerGravar); this.timerGravar = null; }
+    if (!this.sujo) return this.fila;
+    const tarefa = () => this.gravar();
+    this.fila = this.fila.then(tarefa, tarefa);
+    return this.fila;
+  }
+  /** Fila de envio no formato gravado: ids (mesma linha da lista) e exclusões inteiras. */
+  private pendencias() {
+    const pendentes: string[] = [], tumbas: T[] = [];
+    this.outbox.forEach((v, id) => { if (this.items.get(id) === v) pendentes.push(id); else tumbas.push(v); });
+    return { pendentes, tumbas };
+  }
+  private async gravar() {
+    if (!this.sujo || !this.loaded) return;
+    this.sujo = false;
+    const { pendentes, tumbas } = this.pendencias();
+    const aposFalha = Date.now() - this.completaFalhouEm < ESPERA_APOS_FALHA;
+    if (!this.precisaCompleta && (aposFalha || this.mudadas.size <= DIARIO_MAX_LINHAS)) {
+      const diario: Diario<T> = {
+        geracao: this.geracao, mudou: [...this.mudadas].map((id): [string, T | null] => [id, this.items.get(id) ?? null]),
+        cursor: this.cursor, cursorId: this.cursorId, pendentes, tumbas,
+      };
+      const texto = JSON.stringify(diario);
+      if (aposFalha || texto.length <= DIARIO_MAX_TEXTO) {
+        try { await AsyncStorage.setItem(chaveDiario(this.opts.storageKey), texto); } catch { this.sujo = true; }
+        return;
+      }
+    }
+    await this.gravarCompleta(pendentes, tumbas);
+  }
+  private async gravarCompleta(pendentes: string[], tumbas: T[]) {
+    const base = this.opts.storageKey;
+    const antes = { geracao: this.geracao, partes: this.partes, tinha: !this.precisaCompleta };
+    const geracao = this.geracao + 1;
+    const pedacos = fatiar(JSON.stringify([...this.items.values()]), PARTE);
+    const indice: Indice<T> = { v: 2, geracao, partes: pedacos.length, cursor: this.cursor, cursorId: this.cursorId, pendentes, tumbas };
+    // O que mudar enquanto grava fica para o próximo diário (já da geração nova).
+    const capturadas = this.mudadas;
+    this.mudadas = new Set();
+    try {
+      await AsyncStorage.multiSet(pedacos.map((p, i): [string, string] => [chaveParte(base, geracao, i), p]));
+      // A troca de geração é uma gravação só: até aqui, vale a cópia anterior com o diário dela.
+      await AsyncStorage.setItem(base, JSON.stringify(indice));
+    } catch {
+      // Armazenamento cheio ou indisponível: tudo continua em memória e nos próximos diários.
+      capturadas.forEach(id => this.mudadas.add(id));
+      this.completaFalhouEm = Date.now();
+      this.sujo = true;
+      void AsyncStorage.multiRemove(pedacos.map((_, i) => chaveParte(base, geracao, i))).catch(() => undefined);
+      return;
+    }
+    this.geracao = geracao;
+    this.partes = pedacos.length;
+    this.precisaCompleta = false;
+    this.completaFalhouEm = 0;
+    const sobras = antes.tinha ? Array.from({ length: antes.partes }, (_, i) => chaveParte(base, antes.geracao, i)) : [];
+    await AsyncStorage.multiRemove([...sobras, chaveDiario(base)]).catch(() => undefined);
   }
 
   /* ---------- Leitura ---------- */
@@ -102,12 +276,14 @@ export class Collection<T extends SyncRow> {
     const clean = this.clean(item);
     this.items.set(item.id, clean);
     this.outbox.set(item.id, clean);
-    this.save(); this.emit(); this.scheduleFlush();
+    this.listaSuja = true;
+    this.gravarDepois([item.id]); this.emit(); this.scheduleFlush();
   }
   putMany(list: T[]) {
     if (bloqueado()) return;
     list.forEach(item => { const clean = this.clean(item); this.items.set(item.id, clean); this.outbox.set(item.id, clean); });
-    this.save(); this.emit(); this.scheduleFlush();
+    this.listaSuja = true;
+    this.gravarDepois(list.map(i => i.id)); this.emit(); this.scheduleFlush();
   }
   remove(id: string) {
     if (bloqueado()) return;
@@ -115,18 +291,26 @@ export class Collection<T extends SyncRow> {
     if (!cur) return;
     this.items.delete(id);
     this.outbox.set(id, { ...cur, deleted_at: new Date().toISOString() });
-    this.save(); this.emit(); this.scheduleFlush();
+    this.listaSuja = true;
+    this.gravarDepois([id]); this.emit(); this.scheduleFlush();
   }
   /** Apaga o cache deste aparelho (outra empresa entrou): a próxima leitura traz tudo do servidor de novo. */
   reset() {
     this.epoca++;
     this.pulling = null;
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
-    this.items.clear(); this.outbox.clear(); this.cursor = null; this.cursorId = null; this.pulledOnce = false;
-    this.save(); this.emit();
+    this.items.clear(); this.outbox.clear(); this.mudadas.clear(); this.cursor = null; this.cursorId = null; this.pulledOnce = false;
+    this.precisaCompleta = true; this.sujo = true; this.listaSuja = true;
+    this.emit();
+    // Grava já: o app pode fechar logo depois, e os dados da outra rede não podem voltar a aparecer.
+    return this.gravarJa();
   }
   /** Substitui tudo localmente (usado por importação de backup no modo local). */
-  replaceLocal(list: T[]) { this.items = new Map(list.map(i => [i.id, i])); this.outbox = new Map(list.map(i => [i.id, i])); this.save(); this.emit(); this.scheduleFlush(); }
+  replaceLocal(list: T[]) {
+    this.items = new Map(list.map(i => [i.id, i])); this.outbox = new Map(list.map(i => [i.id, i]));
+    this.precisaCompleta = true; this.listaSuja = true;
+    this.gravarDepois(); this.emit(); this.scheduleFlush();
+  }
 
   /* ---------- Envio ---------- */
   private scheduleFlush() {
@@ -147,8 +331,8 @@ export class Collection<T extends SyncRow> {
     if (error) { this.setStatus('error'); return; }
     // Remove da fila apenas o que não mudou durante o envio.
     batch.forEach(r => { if (this.outbox.get(r.id) === r) this.outbox.delete(r.id); });
-    this.save();
-    this.setStatus('ok');
+    this.gravarDepois(); // a fila de envio gravada no aparelho mudou (as linhas não)
+    this.status = 'ok';
     this.emit();
   }
 
@@ -166,6 +350,13 @@ export class Collection<T extends SyncRow> {
     await this.loading;
     if (epoca !== this.epoca) return;
     this.setStatus('syncing');
+    const mudou: string[] = [];
+    const cursorAntes = `${this.cursor}|${this.cursorId}`;
+    /** Linhas e cursor já recebidos vão para o aparelho (também quando uma página seguinte falha). */
+    const guardarRecebido = () => {
+      if (mudou.length) this.listaSuja = true;
+      if (mudou.length || cursorAntes !== `${this.cursor}|${this.cursorId}`) this.gravarDepois(mudou);
+    };
     try {
       for (;;) {
         // Ordem (updated_at, id) com cursor composto: nenhuma linha se perde entre páginas, mesmo com horários iguais.
@@ -181,17 +372,21 @@ export class Collection<T extends SyncRow> {
         const rows = (data ?? []) as T[];
         rows.forEach(r => {
           if (this.outbox.has(r.id)) return; // alteração local pendente tem prioridade
-          if (r.deleted_at) this.items.delete(r.id); else this.items.set(r.id, r);
+          if (r.deleted_at) { if (this.items.delete(r.id)) mudou.push(r.id); } else { this.items.set(r.id, r); mudou.push(r.id); }
         });
         if (rows.length) { const ult = rows[rows.length - 1]; this.cursor = ult.updated_at ?? this.cursor; this.cursorId = ult.id; }
         if (rows.length < PAGE) break;
       }
-      this.pulledOnce = true;
-      this.save();
+      // Efeitos que esperam a primeira leitura (pulledOnce) rodam de novo mesmo se ela não trouxe nada.
+      if (!this.pulledOnce) { this.pulledOnce = true; this.versaoNova = true; }
+      guardarRecebido();
       this.status = 'ok';
       this.emit();
     } catch {
-      if (epoca === this.epoca) this.setStatus('error');
+      if (epoca !== this.epoca) return;
+      guardarRecebido();
+      this.status = 'error';
+      this.emit();
     }
   }
 
@@ -255,12 +450,47 @@ const ehPreferencia = (k: string) => PREFERENCIAS_DO_APARELHO.has(k) || k.starts
  */
 export async function resetAll() {
   await Promise.all(registry.map(c => c.whenLoaded()));
-  registry.forEach(c => c.reset());
+  await Promise.all(registry.map(c => c.reset()));
   try {
-    const registradas = new Set(registry.map(c => c.chave));
-    const sobras = (await AsyncStorage.getAllKeys()).filter(k => k.startsWith('nevoeiro.') && !ehPreferencia(k) && !registradas.has(k));
+    const sobras = (await AsyncStorage.getAllKeys()).filter(k => k.startsWith('nevoeiro.') && !ehPreferencia(k) && !registry.some(c => c.ehMinha(k)));
     if (sobras.length) await AsyncStorage.multiRemove(sobras);
   } catch { /* armazenamento indisponível: o registro acima já limpou o que estava em uso */ }
+}
+
+/** Grava já, em todas as coleções, o que estava esperando para ir ao aparelho. */
+export function gravarTudoAgora() { return Promise.all(registry.map(c => c.gravarJa())); }
+let ouvindoSaida = false;
+/** App indo para segundo plano ou página fechando: grava na hora (o sistema pode encerrar o app em seguida). */
+function ouvirSaida() {
+  if (ouvindoSaida) return;
+  ouvindoSaida = true;
+  AppState.addEventListener('change', s => { if (s !== 'active') void gravarTudoAgora(); });
+  // Na web o armazenamento é síncrono: a gravação termina antes de a página fechar.
+  if (Platform.OS === 'web' && typeof window !== 'undefined') window.addEventListener('pagehide', () => { void gravarTudoAgora(); });
+}
+
+/**
+ * Apaga do aparelho o cache de uma coleção que não está aberta nesta sessão, só se nada dele estiver esperando envio.
+ * Devolve se apagou. (Ex.: leituras de inventários já encerrados, que só ocupavam espaço.)
+ */
+export async function apagarCacheSemPendencias(base: string): Promise<boolean> {
+  if (registry.some(c => c.chave === base)) return false;
+  try {
+    const raw = await AsyncStorage.getItem(base);
+    if (raw) {
+      const p = JSON.parse(raw) as PersistidoV1<SyncRow> | Indice<SyncRow>;
+      if ('v' in p && p.v === 2) {
+        // O diário da mesma geração é mais novo que o índice: a fila que vale é a dele.
+        const rawDiario = await AsyncStorage.getItem(chaveDiario(base));
+        const d = rawDiario ? (JSON.parse(rawDiario) as Diario<SyncRow>) : null;
+        const fila = d && d.geracao === p.geracao ? d : p;
+        if (fila.pendentes.length || fila.tumbas.length) return false;
+      } else if ((p as PersistidoV1<SyncRow>).outbox?.length) return false;
+    }
+    const chaves = (await AsyncStorage.getAllKeys()).filter(k => ehDaColecao(base, k));
+    if (chaves.length) await AsyncStorage.multiRemove(chaves);
+    return true;
+  } catch { return false; /* não deu para conferir: deixa como está */ }
 }
 
 /** Hook: lista viva da coleção e seu estado. */

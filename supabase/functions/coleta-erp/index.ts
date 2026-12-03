@@ -166,6 +166,23 @@ async function sincronizarInventarios(baseId: string, emp: string, eansPorCodigo
 
 /** Lote de páginas de um PDF enviado ao bucket coleta-arquivos (o app monta a base a partir dos textos). */
 const BUCKET = 'coleta-arquivos';
+/** PDFs temporários com mais de 1 dia, de todas as redes: o app apaga o seu ao terminar, mas não se fechar no meio. */
+const VIDA_TEMPORARIO = 24 * 3600 * 1000;
+async function limparTemporarios() {
+  const limite = Date.now() - VIDA_TEMPORARIO;
+  const store = admin.storage.from(BUCKET);
+  for (const pasta of ['barras', 'arqueacao']) {
+    const { data: redes, error } = await store.list(pasta, { limit: 1000 });
+    if (error) throw new Error(error.message);
+    for (const rede of redes ?? []) {
+      if (rede.id) continue; // só pastas (uma por rede); arquivos têm id
+      const { data: arquivos } = await store.list(`${pasta}/${rede.name}`, { limit: 1000, sortBy: { column: 'created_at', order: 'asc' } });
+      const velhos = (arquivos ?? []).filter(a => a.id && a.created_at && Date.parse(a.created_at) < limite).map(a => `${pasta}/${rede.name}/${a.name}`);
+      // A API do Storage apaga o arquivo de fato (apagar só a linha de storage.objects deixaria o arquivo ocupando espaço).
+      if (velhos.length) await store.remove(velhos);
+    }
+  }
+}
 async function extrairPdf(body: { caminho: string; de: number; ate: number }, emp: string) {
   const caminho = String(body.caminho ?? '');
   // Só PDFs da própria rede: barras/<empresa>/… ou arqueacao/<empresa>/…
@@ -174,6 +191,13 @@ async function extrairPdf(body: { caminho: string; de: number; ate: number }, em
   const { data, error } = await admin.storage.from(BUCKET).download(caminho);
   if (error || !data) return json(400, { erro: 'O PDF enviado não foi encontrado no servidor. Tente importar de novo.' });
   const de = Math.max(1, Math.floor(Number(body.de) || 1));
+  // No começo de cada importação, apaga os PDFs esquecidos por importações interrompidas (em segundo plano).
+  if (de === 1) {
+    const limpeza = limparTemporarios().catch(e => console.error('limpar temporários', e));
+    // deno-lint-ignore no-explicit-any
+    const rt = (globalThis as any).EdgeRuntime;
+    if (rt?.waitUntil) rt.waitUntil(limpeza); else await limpeza;
+  }
   const ate = Math.min(de + 199, Math.floor(Number(body.ate) || de));
   return json(200, { ok: true, ...(await textosDasPaginas(new Uint8Array(await data.arrayBuffer()), de, ate)) });
 }

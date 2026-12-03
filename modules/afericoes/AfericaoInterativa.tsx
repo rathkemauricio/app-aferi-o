@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { GestureDetector, GestureHandlerRootView, usePanGesture, type PanGestureConfig } from 'react-native-gesture-handler';
-import Animated, { cancelAnimation, Easing, ReduceMotion, useAnimatedProps, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { cancelAnimation, Easing, ReduceMotion, type SharedValue, useAnimatedProps, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { ClipPath, Defs, G, Line, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -9,6 +9,7 @@ import { ArrowRightIcon, CheckIcon, PlayIcon, ResetIcon, StopIcon, TimerIcon, XI
 import { darkColor, ThemeContext, type ThemeColors } from '../../ui/theme';
 import { type PaletaImersiva, paletaImersiva } from '../../ui/imersivo';
 import { faixa, Roleta } from './Roleta';
+import { Relogio } from '../../ui/relogio';
 
 const VALORES_VAZAO = faixa(0, 80, 1);
 const VALORES_SEGUNDOS = faixa(0, 120, 1);
@@ -119,10 +120,11 @@ export function AfericaoInterativa({ filial, bicos, dados, criteriosCodigo, indi
     if (!reduz) fase.set(withRepeat(withTiming(Math.PI * 2, { duration: 1400, easing: Easing.linear }), -1, false));
     return () => cancelAnimation(fase);
   }, [reduz, fase]);
-  // Enquanto enche, o visor da bomba e a régua acompanham (10 vezes por segundo, não a cada quadro).
+  // Enquanto enche, a régua acompanha no gargalo (10 vezes por segundo, não a cada quadro). O visor de litros da bomba
+  // se atualiza sozinho (VisorLitros): a tela inteira só é refeita quando a régua muda.
   useEffect(() => {
     if (!enchendo) return;
-    const id = setInterval(() => { const v = vol.get(); setLitros(v); if (v >= 19.8) setValor(leituraMl(v)); }, 100);
+    const id = setInterval(() => { const v = vol.get(); if (v >= 19.8) setValor(leituraMl(v)); }, 100);
     return () => clearInterval(id);
   }, [enchendo, vol]);
   const abastecer = () => {
@@ -190,12 +192,10 @@ export function AfericaoInterativa({ filial, bicos, dados, criteriosCodigo, indi
   const iVazao = indiceCodigo('Vazão'), iDes = indiceCodigo('Des. 60s');
   const vazao = checks[iVazao] ?? '', des = checks[iDes] ?? '';
   const [cronoInicio, setCronoInicio] = useState<number | null>(null);
-  const [agora, setAgora] = useState(0);
-  useEffect(() => { if (cronoInicio === null) return; const id = setInterval(() => setAgora(Date.now()), 100); return () => clearInterval(id); }, [cronoInicio]);
   useEffect(() => { setCronoInicio(null); }, [atual]);
   const cronometro = () => {
     if (!bico) return;
-    if (cronoInicio === null) { setCronoInicio(Date.now()); setAgora(Date.now()); return; }
+    if (cronoInicio === null) { setCronoInicio(Date.now()); return; }
     onCheck(bico.id, iDes, String(Math.max(0, Math.min(120, Math.round((Date.now() - cronoInicio) / 1000)))));
     setCronoInicio(null);
   };
@@ -261,7 +261,7 @@ export function AfericaoInterativa({ filial, bicos, dados, criteriosCodigo, indi
             <Svg viewBox="0 0 92 220" style={{ width: 76, height: 182 }}>
               <Rect x={6} y={20} width={62} height={196} rx={10} fill="#1f3358" />
               <Rect x={12} y={30} width={50} height={34} rx={5} fill="#0a1222" />
-              <SvgText x={37} y={53} textAnchor="middle" fill={MINT_ARTE} fontWeight="700" fontSize={15}>{litros.toFixed(2).replace('.', ',')}</SvgText>
+              <VisorLitros litros={litros} enchendo={enchendo} vol={vol} />
               <SvgText x={37} y={76} textAnchor="middle" fill={MUTED_ARTE} fontSize={8}>LITROS</SvgText>
               <Rect x={14} y={92} width={46} height={8} rx={4} fill={bico.cor} />
               <Rect x={0} y={12} width={74} height={14} rx={5} fill={LINHA_ARTE} />
@@ -411,7 +411,7 @@ export function AfericaoInterativa({ filial, bicos, dados, criteriosCodigo, indi
               {des !== 'NA' ? (
                 <View style={e.crono}>
                   <TimerIcon size={20} color={P.muted} />
-                  <Text style={e.cronoTxt}>{cronoInicio === null ? '0,0 s' : `${((agora - cronoInicio) / 1000).toFixed(1).replace('.', ',')} s`}</Text>
+                  <Relogio ativo={cronoInicio !== null} style={e.cronoTxt} texto={agora => (cronoInicio === null ? '0,0 s' : `${((agora - cronoInicio) / 1000).toFixed(1).replace('.', ',')} s`)} />
                   <Pressable accessibilityRole="button" onPress={cronometro} style={[e.cronoBtn, { backgroundColor: cronoInicio === null ? P.painel2 : P.acao }]}>
                     {cronoInicio === null ? <PlayIcon size={16} color={P.fg} weight="fill" /> : <StopIcon size={16} color={P.acaoTxt} weight="fill" />}
                     <Text style={{ color: cronoInicio === null ? P.fg : P.acaoTxt, fontWeight: '800' }}>{cronoInicio === null ? 'Iniciar' : 'Parar e salvar'}</Text>
@@ -440,6 +440,19 @@ export function AfericaoInterativa({ filial, bicos, dados, criteriosCodigo, indi
 }
 
 /** Bico na roda: posição no arco calculada a partir da rotação (no thread de animação). */
+/** Visor de litros da bomba: enquanto enche, lê o volume animado 10 vezes por segundo sem redesenhar a tela inteira. */
+function VisorLitros({ litros, enchendo, vol }: { litros: number; enchendo: boolean; vol: SharedValue<number> }) {
+  const [vivo, setVivo] = useState<number | null>(null);
+  useEffect(() => {
+    if (!enchendo) { setVivo(null); return; }
+    setVivo(vol.get());
+    const id = setInterval(() => setVivo(vol.get()), 100);
+    return () => clearInterval(id);
+  }, [enchendo, vol]);
+  const mostrado = enchendo && vivo !== null ? vivo : litros;
+  return <SvgText x={37} y={53} textAnchor="middle" fill={MINT_ARTE} fontWeight="700" fontSize={15}>{mostrado.toFixed(2).replace('.', ',')}</SvgText>;
+}
+
 function ChipBico({ i, rot, bico, atual, resultado, cx, cy, raio, onPress }: {
   i: number; rot: { get: () => number }; bico: BicoInterativo; atual: boolean; resultado: string | null; cx: number; cy: number; raio: number; onPress: () => void;
 }) {
