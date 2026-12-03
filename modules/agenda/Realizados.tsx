@@ -15,7 +15,8 @@ import { htmlDoInventario } from '../coleta/impressao';
 import { carregarProdutos, coletasDe, contagensCol, inventariosCol } from '../coleta/store';
 import { resumo as resumoMedicao, fmtSinal } from '../tanques/model';
 import { medicoesCol } from '../tanques/store';
-import { relatorioHtml as relatorioMedicao } from '../tanques/TanquesModule';
+// Do relatorio.ts (não do TanquesModule): importar o módulo levava ele inteiro para o código inicial da web.
+import { relatorioHtml as relatorioMedicao } from '../tanques/relatorio';
 import { isoDe } from './store';
 
 // Agenda → "Realizado neste dia": o que foi concluído no dia em cada filial (inventários encerrados, medições de

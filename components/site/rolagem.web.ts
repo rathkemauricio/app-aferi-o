@@ -1,7 +1,4 @@
-import { useGSAP } from '@gsap/react';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { type RefObject, useEffect } from 'react';
+import { type RefObject, useEffect, useLayoutEffect } from 'react';
 import type { SharedValue } from 'react-native-reanimated';
 
 /*
@@ -13,9 +10,51 @@ import type { SharedValue } from 'react-native-reanimated';
  *   gatilhos: um ResizeObserver no conteúdo chama ScrollTrigger.refresh() (agrupado).
  * - Sem rolagem suave (Lenis etc.): a rolagem é a nativa, então não há scrollerProxy para sincronizar.
  * - Só transform e opacity (autoAlpha) nas animações, para não travar no celular.
+ * - O GSAP é baixado sob demanda (dez/2026): antes ia no código inicial de todo mundo, inclusive de quem só usa o
+ *   painel. Este arquivo só é carregado pelas páginas do site (e pelo login), e começa a baixar o GSAP assim que é
+ *   avaliado, antes de a página desenhar. Se ele chegar tarde, a entrada da abertura é pulada (o texto já está
+ *   visível e não "pula" de volta); as revelações pela rolagem continuam.
  */
 
-gsap.registerPlugin(ScrollTrigger, useGSAP);
+type Gsap = typeof import('gsap')['gsap'];
+type ScrollTriggerT = typeof import('gsap/ScrollTrigger')['ScrollTrigger'];
+type Libs = { gsap: Gsap; ScrollTrigger: ScrollTriggerT };
+let libs: Libs | null = null;
+let carregando: Promise<Libs> | null = null;
+function carregarGsap() {
+  carregando ??= Promise.all([import('gsap'), import('gsap/ScrollTrigger')]).then(([g, s]) => {
+    const { gsap } = g, { ScrollTrigger } = s;
+    gsap.registerPlugin(ScrollTrigger);
+    // No celular, a barra de endereço que some e volta muda a altura da tela: não recalcula tudo por isso.
+    ScrollTrigger.config({ ignoreMobileResize: true });
+    libs = { gsap, ScrollTrigger };
+    return libs;
+  });
+  return carregando;
+}
+void carregarGsap().catch(() => { carregando = null; /* sem internet: o site fica sem animação, com tudo visível */ });
+
+/** Depois disto (ms desde a montagem), a entrada da abertura não roda: o texto já foi visto parado. */
+const ENTRADA_ATE = 180;
+
+/**
+ * Como o useGSAP do @gsap/react (contexto revertido ao desmontar ou quando `deps` mudam), mas esperando o GSAP
+ * chegar. `atrasado` = chegou depois de ENTRADA_ATE.
+ */
+function useGsap(criar: (l: Libs, atrasado: boolean) => void, ref: RefObject<unknown>, deps: unknown[] = []) {
+  useLayoutEffect(() => {
+    let vivo = true;
+    let ctx: { revert(): void } | null = null;
+    const inicio = performance.now();
+    const montar = (l: Libs) => {
+      if (!vivo) return;
+      const atrasado = performance.now() - inicio > ENTRADA_ATE;
+      ctx = l.gsap.context(() => criar(l, atrasado), (ref.current as Element | null) ?? undefined);
+    };
+    if (libs) montar(libs); else void carregarGsap().then(montar, () => undefined);
+    return () => { vivo = false; ctx?.revert(); };
+  }, deps); // eslint-disable-line react-hooks/exhaustive-deps
+}
 
 /** Id do contêiner que rola nas páginas do site (nativeID do ScrollView). */
 export const ID_ROLAGEM = 'site-rolagem';
@@ -29,9 +68,6 @@ export function rolagemDe(el: Element | null): HTMLElement | null {
   return null;
 }
 
-// No celular, a barra de endereço que some e volta muda a altura da tela: não recalcula tudo por isso.
-ScrollTrigger.config({ ignoreMobileResize: true });
-
 const SEM_MOVIMENTO_REDUZIDO = '(prefers-reduced-motion: no-preference)';
 
 /** Mantém os gatilhos no lugar quando a altura do conteúdo muda (imagens, fontes, seções que abrem). */
@@ -42,7 +78,7 @@ export function useRolagemEstavel() {
     for (const faixa of Array.from(document.querySelectorAll('[data-secao]'))) { rolagem = rolagemDe(faixa); if (rolagem) break; }
     if (!rolagem) return;
     let espera: ReturnType<typeof setTimeout> | undefined;
-    const recalcular = () => { clearTimeout(espera); espera = setTimeout(() => ScrollTrigger.refresh(), 120); };
+    const recalcular = () => { clearTimeout(espera); espera = setTimeout(() => libs?.ScrollTrigger.refresh(), 120); };
     const ro = new ResizeObserver(recalcular);
     if (rolagem.firstElementChild) ro.observe(rolagem.firstElementChild);
     rolagem.addEventListener('load', recalcular, true); // imagens que terminam de carregar (load não sobe: captura)
@@ -63,14 +99,14 @@ export function useRolagemEstavel() {
  * (buscador, impressão, leitor) vê tudo.
  */
 export function useCoreografiaFaixa(ref: RefObject<unknown>) {
-  useGSAP(() => {
+  useGsap(({ gsap, ScrollTrigger }, atrasado) => {
     const raiz = ref.current as HTMLElement | null;
     if (!raiz) return;
     const daFaixa = (sel: string) => Array.from(raiz.querySelectorAll<HTMLElement>(sel)).filter(el => el.closest('[data-secao]') === raiz);
     const mm = gsap.matchMedia();
     mm.add(SEM_MOVIMENTO_REDUZIDO, () => {
       const texto = daFaixa('[data-entra="texto"]'), cena = daFaixa('[data-entra="cena"]'), fatos = daFaixa('[data-entra="fato"]');
-      if (texto.length || cena.length) {
+      if (!atrasado && (texto.length || cena.length)) {
         gsap.timeline({ defaults: { duration: 0.9, ease: 'expo.out' } })
           .addLabel('texto')
           .from(texto, { y: 20, opacity: 0.35, stagger: 0.08 }, 'texto')
@@ -84,9 +120,9 @@ export function useCoreografiaFaixa(ref: RefObject<unknown>) {
       if (!revela.length || !scroller) return;
       const dist = (_i: number, el: HTMLElement) => Number(el.dataset.dist ?? 24);
 
-      // Já na tela ao abrir: entrada a partir do visível, sem esconder nada.
+      // Já na tela ao abrir: entrada a partir do visível, sem esconder nada (e nada, se o GSAP chegou tarde).
       if (raiz.getBoundingClientRect().top < scroller.getBoundingClientRect().bottom) {
-        gsap.from(revela, { y: (i: number, el: HTMLElement) => dist(i, el) * 0.8, opacity: 0.35, duration: 0.9, ease: 'expo.out', stagger: 0.08 });
+        if (!atrasado) gsap.from(revela, { y: (i: number, el: HTMLElement) => dist(i, el) * 0.8, opacity: 0.35, duration: 0.9, ease: 'expo.out', stagger: 0.08 });
         return;
       }
 
@@ -103,7 +139,7 @@ export function useCoreografiaFaixa(ref: RefObject<unknown>) {
         onEnter: () => { if (escondido) tl.play(); },
       });
     });
-  }, { scope: ref as RefObject<HTMLElement> });
+  }, ref);
 }
 
 /**
@@ -112,7 +148,7 @@ export function useCoreografiaFaixa(ref: RefObject<unknown>) {
  * ScrollTrigger só mede a seção e o scrub suaviza o progresso.
  */
 export function useProgressoPorRolagem(ref: RefObject<unknown>, p: SharedValue<number>, atos: string[], desktop: boolean) {
-  useGSAP(() => {
+  useGsap(({ gsap }) => {
     const raiz = ref.current as HTMLElement | null;
     const scroller = rolagemDe(raiz);
     if (!raiz || !scroller) return;
@@ -124,5 +160,5 @@ export function useProgressoPorRolagem(ref: RefObject<unknown>, p: SharedValue<n
       scrollTrigger: { trigger: raiz, scroller, start: 'top 75%', end: 'bottom bottom', scrub: desktop ? 0.6 : 0.3, invalidateOnRefresh: true },
     });
     atos.forEach((nome, i) => { tl.addLabel(nome).to(prog, { v: (i + 1) / atos.length }); });
-  }, { scope: ref as RefObject<HTMLElement>, dependencies: [desktop, atos.length], revertOnUpdate: true });
+  }, ref, [desktop, atos.length]);
 }

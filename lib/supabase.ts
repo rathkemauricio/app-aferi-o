@@ -1,4 +1,4 @@
-import 'react-native-url-polyfill/auto';
+import './polyfillUrl'; // antes do supabase-js (só no celular; vazio na web)
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
