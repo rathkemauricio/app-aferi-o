@@ -2,18 +2,21 @@ import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, type LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
 import { useCatalogoCroqui } from './Canvas';
-import { Croqui3D } from './Croqui3D';
 import type { Vista } from './iso';
 import type { Motor } from './maquete/motor';
 import { Botao, Cartao, escuro, st } from './maquete/painel';
 import { type Item, T } from './model';
-import { ligacoesDosBicos } from './subsolo';
+import type { Ligacao } from './subsolo';
+
+/** Motor, maquete desenhada e ligações: um pedaço só, carregado sob demanda (ver maquete/pacote.ts). */
+type Pacote = typeof import('./maquete/pacote');
+const SEM_LIGACOES: Ligacao[] = [];
 
 /*
  * Maquete 3D do croqui na web, em three.js (o motor e a cena carregam sob demanda: o three.js não pesa no site nem
  * nas outras telas). Arrastar gira; botão direito ou dois dedos movem; Ctrl + rolar ou pinça aproximam. Tocar num
  * item mostra os detalhes; "Subsolo" deixa a terra translúcida e mostra os tanques e os tubos até cada bico.
- * Sem WebGL, volta para a maquete desenhada (Croqui3D).
+ * Sem WebGL, volta para a maquete desenhada (Croqui3D), que vem no mesmo pedaço do motor.
  */
 
 type Props = {
@@ -27,7 +30,8 @@ export function Maquete3D(props: Props) {
   const catalogo = useCatalogoCroqui();
   const palco = useRef<React.ComponentRef<typeof View>>(null);
   const motor = useRef<Motor | null>(null);
-  const [estado, setEstado] = useState<'carregando' | 'pronto' | 'sem-webgl'>('carregando');
+  const [estado, setEstado] = useState<'carregando' | 'pronto' | 'sem-webgl' | 'falhou'>('carregando');
+  const [pacote, setPacote] = useState<Pacote | null>(null);
   const [raioX, setRaioX] = useState(false);
   const [noite, setNoite] = useState(true);
   const [sel, setSel] = useState<string | null>(null);
@@ -40,13 +44,16 @@ export function Maquete3D(props: Props) {
     let vivo = true;
     void (async () => {
       const reduzir = await AccessibilityInfo.isReduceMotionEnabled().catch(() => false);
+      let pac: Pacote;
+      try { pac = await import('./maquete/pacote'); } catch { if (vivo) setEstado('falhou'); return; } // sem internet
+      if (!vivo) return;
+      setPacote(pac);
       try {
         const teste = document.createElement('canvas');
         if (!teste.getContext('webgl2') && !teste.getContext('webgl')) throw new Error('sem webgl');
-        const { criarMotor } = await import('./maquete/motor');
         const host = palco.current as unknown as HTMLElement | null;
-        if (!vivo || !host) return;
-        motor.current = criarMotor(host, {
+        if (!host) return;
+        motor.current = pac.criarMotor(host, {
           aoSelecionar: id => { setSel(id); if (id && items.find(i => i.id === id && T[i.type]?.k === 't')) setRaioX(true); },
           aoArrastar: a => cbs.current.onDragChange?.(a),
           aoZoom: z => cbs.current.onZoom?.(z),
@@ -75,11 +82,11 @@ export function Maquete3D(props: Props) {
     if (el) el.style.background = noite ? '#0b100e' : (escuro(fundo) ? '#1f252e' : '#eef0ea');
   }, [fundo, noite]);
 
-  const ligacoes = useMemo(() => ligacoesDosBicos(items), [items]);
+  const ligacoes = useMemo(() => (pacote ? pacote.ligacoesDosBicos(items) : SEM_LIGACOES), [pacote, items]);
   const item = sel ? items.find(i => i.id === sel) : undefined;
   const fechar = () => { setSel(null); motor.current?.selecionar(null); };
 
-  if (estado === 'sem-webgl') return <Croqui3D {...props} />;
+  if (estado === 'sem-webgl' && pacote) { const Desenhada = pacote.Croqui3D; return <Desenhada {...props} />; }
 
   const estreita = W < 560;
   const dica = estreita
@@ -91,9 +98,9 @@ export function Maquete3D(props: Props) {
     <View onLayout={(e: LayoutChangeEvent) => setW(Math.round(e.nativeEvent.layout.width))} style={[st.caixa, { height: altura }]}
       accessibilityLabel="Maquete 3D do posto">
       <View ref={palco} style={StyleSheet.absoluteFill} />
-      {estado === 'carregando' ? (
+      {estado === 'carregando' || estado === 'falhou' ? (
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
-          <Text style={[st.carregando, noite && { color: '#b9c4bd' }]}>Montando a maquete…</Text>
+          <Text style={[st.carregando, noite && { color: '#b9c4bd' }]}>{estado === 'falhou' ? 'Não foi possível carregar a maquete. Confira a internet e abra de novo.' : 'Montando a maquete…'}</Text>
         </View>
       ) : null}
       <View pointerEvents="none" style={[st.dica, noite && st.vidro, { maxWidth: W - 16 }]}>

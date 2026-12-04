@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { AuthInput, C, isStrongPassword, PasswordStrength, traduzirErro } from '../components/AuthScreen';
+import { AuthInput, C, isStrongPassword, PasswordStrength, traduzirErro } from '../components/authComum';
 import { supabase } from '../lib/supabase';
 import { Logo } from '../components/Logo';
 import { SiteTema } from '../components/site/SiteChrome';

@@ -3,7 +3,7 @@ import { eventoDoSite } from '../lib/analytics';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, FadeInDown, useReducedMotion } from 'react-native-reanimated';
-import { isStrongPassword, PASSWORD_RULES } from '../components/AuthScreen';
+import { isStrongPassword, PASSWORD_RULES } from '../components/authComum';
 import { BotaoSite, Faixa, SiteFooter, SiteNav, SiteTema, tipoSite, useSite } from '../components/site/SiteChrome';
 import { pedirAcesso } from '../lib/acesso';
 import { emailValido } from '../lib/email';

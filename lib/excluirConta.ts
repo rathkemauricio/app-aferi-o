@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { traduzirErro } from '../components/AuthScreen';
+import { traduzirErro } from '../components/authComum';
 import { clienteAvulso, supabase } from './supabase';
 import { resetAll } from './sync';
 

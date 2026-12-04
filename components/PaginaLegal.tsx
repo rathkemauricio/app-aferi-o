@@ -10,7 +10,7 @@ import { SITE_CORES, SiteFooter, SiteNav, SiteTema, tipoSite, useSite } from './
 const C = SITE_CORES;
 
 /**
- * Página da Política de Privacidade ou dos Termos de Uso (textos em lib/legal.ts).
+ * Página da Política de Privacidade ou dos Termos de Uso (textos em lib/legalPrivacidade.ts e lib/legalTermos.ts).
  * Rota pública: na web, visitante vê o topo e o rodapé do site; no app (e logado) vê uma barra com Voltar.
  */
 export function PaginaLegal({ doc, outro }: { doc: DocumentoLegal; outro: { titulo: string; rota: Href } }) {

@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { useContext, useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { traduzirErro } from '../../components/AuthScreen';
+import { traduzirErro } from '../../components/authComum';
 import { Avatar, escolherFoto } from '../../components/Avatar';
 import { URL_WEB } from '../../lib/acesso';
 import { useAuth } from '../../lib/auth';

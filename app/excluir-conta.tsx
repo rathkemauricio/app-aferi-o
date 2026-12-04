@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { AuthInput, C } from '../components/AuthScreen';
+import { AuthInput, C } from '../components/authComum';
 import { Logo } from '../components/Logo';
 import { SiteTema } from '../components/site/SiteChrome';
 import { useAuth } from '../lib/auth';
