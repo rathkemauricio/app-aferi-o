@@ -1,4 +1,5 @@
 import { dataBR, esc } from '../../lib/util';
+import { graficoCategoriasHtml, graficoSituacaoHtml } from './email';
 import { type Coleta, type Consolidado, type Contagem, fmtDuracao, fmtQ, inicioContagem, type Inventario, percentualGeral, porCategoria, type Produto, relatorio, rotuloInv, tempoPausado, textoReaberturas } from './model';
 
 // Impressão (PDF) do inventário e das contagens — o mesmo documento no painel web e no app.
@@ -46,6 +47,8 @@ td{border-bottom:1px solid #d9dde5;padding:5px 6px}
 tr{page-break-inside:avoid;break-inside:avoid}
 .folha{break-before:page;page-break-before:always}
 .nota{color:#4a5263;font-size:11px;margin-top:10px}
+.graf{display:grid;grid-template-columns:1fr 1.4fr;gap:18px;align-items:start;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.graf th{background:none;color:#4a5263}.graf td{border-bottom:0}
 `;
 
 const pagina = (titulo: string, corpo: string) =>
@@ -95,6 +98,8 @@ export function htmlRelatorioInventario(o: {
     /** Rodadas reabertas depois de finalizadas, com quem reabriu e quando (vazio = nenhuma). */
     reaberturas?: string }[];
   divergentes: LinhaDivergente[];
+  /** Gráficos (situação dos itens e acurácia por categoria), em tabelas coloridas. */
+  graficos?: string;
 }) {
   const pct = (v: number | null) => (v === null ? '—' : `${fmtQ(v)}%`);
   const rs = (v: number, tem: boolean) => (tem ? brl(v) : '—');
@@ -105,6 +110,7 @@ export function htmlRelatorioInventario(o: {
   return pagina(o.titulo, `
 <h1>${esc(o.titulo)}</h1><div class="sub">${esc(o.sub)}</div>
 <h2>Resumo</h2>${grade(o.resumo)}
+${o.graficos ?? ''}
 <h2>Resultado por categoria</h2><table class="cat"><thead><tr><th>Categoria</th><th class="n">Itens</th><th class="n">Sistema</th><th class="n">Contagem</th><th class="n">Falta</th><th class="n">Sobra</th><th class="n">Resultado</th><th class="n">Falta R$ custo</th><th class="n">Sobra R$ custo</th><th class="n">Result. R$ custo</th><th class="n">Falta R$ venda</th><th class="n">Sobra R$ venda</th><th class="n">Result. R$ venda</th><th class="n">Acurácia</th><th class="n">Eficiência</th></tr></thead><tbody>${o.categorias.map(x => linhaCat(x)).join('')}${linhaCat(o.total, true)}</tbody></table>
 <h2>${esc(o.tituloContagens)}</h2><table><thead><tr><th>Contagem</th>${comTempo ? '<th>Início</th><th>Tempo pausado</th>' : ''}${comReab ? '<th>Reaberturas</th>' : ''}<th class="n">Itens</th><th class="n">Sistema</th><th class="n">Contado</th><th class="n">Percentual</th><th class="n">Corretos</th><th class="n">Divergentes</th><th class="n">Não encontrados</th></tr></thead><tbody>${contagens}</tbody></table>
 <p class="nota">${comTempo ? 'Início = horário de impressão do PDF de saldos (o estoque congelado). Tempo pausado = soma das pausas da contagem. ' : ''}${comReab ? 'Reaberturas = rodadas reabertas depois de finalizadas (quem reabriu e quando). ' : ''}Acurácia = contagem ÷ estoque sistema × 100. Eficiência = (1 − (falta + sobra) ÷ estoque sistema) × 100. Valores em R$ = diferença × preço unitário de custo ou de venda dos PDFs da carga. O detalhamento das faltas e sobras está na folha seguinte.</p>
@@ -166,5 +172,6 @@ export function htmlDoInventario(o: {
       return { ...p, nome: `${p.contagem.nome}${p.contagem.cega ? ' (contagem cega)' : ''}`, inicio: dataHora(inicioContagem(inv)), pausado: n ? `${fmtDuracao(tempoPausado(p.contagem, fim))}${n > 1 ? ` (${n} pausas)` : ''}` : 'sem pausas', reaberturas: textoReaberturas(p.contagem) };
     }),
     divergentes,
+    graficos: `<div class="graf"><div><h2>Situação dos itens</h2>${graficoSituacaoHtml(rel)}</div><div><h2>Acurácia por categoria</h2>${graficoCategoriasHtml(cons.categorias)}</div></div>`,
   });
 }

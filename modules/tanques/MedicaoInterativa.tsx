@@ -246,25 +246,40 @@ export function MedicaoInterativa({ tanques, filial, nomeComb, corComb, tabelaDe
               </ThemeContext.Provider>
             </View>
 
-            {/* Leitura */}
-            <View style={e.leitura}>
-              <Text style={[e.num, { color: cm === null ? P.muted : P.fg }]}>{cm === null ? '—' : String(cm).replace('.', ',')}</Text>
-              <Text style={e.un}>cm</Text>
-              {pct !== null ? <View style={e.tag}><Text style={e.tagTxt}>{pct}% {tab ? 'do tanque' : 'da régua'}</Text></View> : null}
+            {/* Leitura: régua (cm) e litros lado a lado; embaixo, a medição anterior e a diferença para pegar erro de digitação. */}
+            <View style={e.caixa}>
+              <View style={e.aba}><Text style={e.abaTxt}>TQ</Text></View>
+              <View style={[e.linha, { alignItems: 'stretch', marginTop: 6 }]}>
+                <View style={[e.bloco, { backgroundColor: P.campo }]}>
+                  <Text style={e.sub}>Régua</Text>
+                  <View style={e.leitura}>
+                    <Text style={[e.num, { color: cm === null ? P.muted : P.fg }]}>{cm === null ? '—' : String(cm).replace('.', ',')}</Text>
+                    <Text style={e.un}>cm</Text>
+                  </View>
+                  {pct !== null ? <Text style={[e.sub, { color: P.destaqueTxt, fontWeight: '700' }]}>{pct}% {tab ? 'do tanque' : 'da régua'}</Text> : null}
+                </View>
+                <View style={[e.bloco, { backgroundColor: P.campo, borderColor: cor, borderWidth: 1.5 }]}>
+                  <Text style={e.sub} numberOfLines={1}>{tab ? `Litros · tabela ${tab.nome}` : 'Litros'}</Text>
+                  <TextInput value={litrosTxt} onChangeText={mudarLitros} keyboardType="decimal-pad" placeholder="0" placeholderTextColor={P.muted}
+                    style={e.litros} accessibilityLabel="Litros pela tabela do tanque" />
+                  {tab ? <Text style={e.sub}>{t.litrosTabela ? 'pela altura (dá para corrigir)' : 'digitado à mão'}</Text> : null}
+                </View>
+              </View>
+              {tab && cm !== null && cm > alturaMaxima(tab) ? <Text style={[e.sub, { color: P.aviso }]}>Altura acima da tabela ({alturaMaxima(tab)} cm): os litros ficam no volume total. Confira a medida.</Text> : null}
+              <View style={[e.linhaDado, { borderTopColor: P.linha }]}>
+                <Text style={[e.sub, { flex: 1, fontSize: 13 }]}>Medição anterior (informada)</Text>
+                <Text style={e.dado}>{fmtL(t.informada)} L</Text>
+              </View>
+              {litrosAgora !== null && t.informada !== null && t.informada !== undefined ? (
+                <View style={[e.linhaDado, { borderTopColor: P.linha }]}>
+                  <Text style={[e.sub, { flex: 1, fontSize: 13 }]}>Diferença</Text>
+                  <Text style={e.dado}>{litrosAgora - t.informada > 0 ? '+' : ''}{fmtL(litrosAgora - t.informada)} L</Text>
+                </View>
+              ) : null}
             </View>
             <Text style={e.sub}>Arraste no tanque para marcar a altura do combustível; use a roleta para o ajuste fino. {tab
               ? `Régua de 0 a ${DIAM} cm, pela tabela ${tab.nome}.`
               : `Sem tabela de arqueação: escala de referência de 0 a ${DIAM} cm (importe a tabela por PDF no painel web).`}</Text>
-
-            {/* Litros */}
-            <View style={e.caixa}>
-              <Text style={e.rot}>{tab ? `Litros pela tabela ${tab.nome}` : 'Litros (tabela do tanque)'}</Text>
-              <TextInput value={litrosTxt} onChangeText={mudarLitros} keyboardType="decimal-pad" placeholder="0" placeholderTextColor={P.muted}
-                style={e.litros} accessibilityLabel="Litros pela tabela do tanque" />
-              {tab && cm !== null && cm > alturaMaxima(tab) ? <Text style={[e.sub, { color: P.aviso }]}>Altura acima da tabela ({alturaMaxima(tab)} cm): os litros ficam no volume total. Confira a medida.</Text> : null}
-              {tab ? <Text style={e.sub}>{t.litrosTabela ? 'Calculado pela altura (dá para corrigir digitando).' : 'Digitado à mão; mexa na régua para calcular pela tabela.'}</Text> : null}
-              <Text style={e.sub}>Informada (medição anterior): <Text style={{ color: P.fg, fontWeight: '800' }}>{fmtL(t.informada)} L</Text></Text>
-            </View>
 
             <Pressable accessibilityRole="button" onPress={proximo} style={[e.btn, { backgroundColor: P.acao, flexDirection: 'row', gap: 8 }]}>
               <Text style={[e.btnTxt, { color: P.acaoTxt }]}>{tanques.some((l, i) => i !== atual && (l.metragem === null || l.litros === null)) ? 'Próximo tanque' : 'Concluir'}</Text>
@@ -292,13 +307,18 @@ const criarEstilos = () => StyleSheet.create({
   cena: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: P.painel, borderRadius: 18, padding: 10 },
   campoRoleta: { borderRadius: 12, borderWidth: 1, borderColor: P.linha, backgroundColor: P.campo, overflow: 'hidden' },
   leitura: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
-  num: { fontSize: 44, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: -1 },
+  num: { fontSize: 36, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: -1 },
   un: { color: P.muted, fontWeight: '700' },
   tag: { marginLeft: 'auto', borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4, backgroundColor: P.acaoSoft },
   tagTxt: { color: P.destaqueTxt, fontWeight: '700', fontSize: 12 },
-  caixa: { backgroundColor: P.painel, borderRadius: 18, padding: 14, gap: 8 },
+  caixa: { backgroundColor: P.painel, borderRadius: 18, padding: 14, gap: 8, overflow: 'hidden' },
+  aba: { position: 'absolute', top: 0, right: 0, backgroundColor: '#2c5f8a', paddingHorizontal: 12, paddingVertical: 5, borderBottomLeftRadius: 12 },
+  abaTxt: { color: '#fff', fontSize: 12, fontWeight: '800' },
+  bloco: { flex: 1, borderRadius: 14, padding: 12, gap: 2, borderWidth: 1.5, borderColor: 'transparent' },
+  linhaDado: { flexDirection: 'row', alignItems: 'baseline', borderTopWidth: 1, paddingTop: 8 },
+  dado: { color: P.fg, fontSize: 16, fontWeight: '800', fontVariant: ['tabular-nums'] },
   rot: { color: P.fg, fontWeight: '800', fontSize: 15 },
-  litros: { borderRadius: 12, borderWidth: 1.5, borderColor: P.linha, backgroundColor: P.campo, color: P.fg, fontSize: 26, fontWeight: '800', paddingHorizontal: 14, paddingVertical: 10, fontVariant: ['tabular-nums'] },
+  litros: { color: P.fg, fontSize: 36, fontWeight: '800', paddingHorizontal: 0, paddingVertical: 2, fontVariant: ['tabular-nums'], letterSpacing: -1 },
   btn: { borderRadius: 14, paddingVertical: 15, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center' },
   btnTxt: { color: P.fg, fontWeight: '800', fontSize: 15 },
 });

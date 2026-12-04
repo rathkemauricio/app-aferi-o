@@ -28,6 +28,7 @@ import { progressoFilial, setoresDasEtapas } from './calc';
 import { type ColetasView, finalizarFilial, finalizada, reabrirFilial, sequenciaDe, setorDoCiclo, setoresDoTipo, statusDaFilial, tipoDe, type TmData } from './store';
 import { ActivityPicker, useLook } from './ui';
 import { Relogio } from '../../ui/relogio';
+import { estiloDoModulo } from '../../ui/cardModulo';
 
 type Nav = { push: (v: ColetasView) => void; pop: () => void };
 
@@ -403,6 +404,7 @@ export function AtendimentoScreen({ data, nav, coletaId, atendimentoId }: { data
   const n = emAndamento ? completos.length + 1 : completos.findIndex(x => x.id === a.id) + 1;
 
   const pick = (x: Atividade) => ops.iniciarEtapa(a.id, x.id);
+  const corTM = estiloDoModulo('tempos').cor;
   const descartar = () => confirmAction(emAndamento ? 'Descartar atendimento?' : 'Excluir registro?', 'As etapas cronometradas serão apagadas.', emAndamento ? 'Descartar' : 'Excluir',
     () => { if (emAndamento) ops.descartar(a.id); else ops.excluirFinalizado(a.id); nav.pop(); });
   const editar = (patch: Partial<Pick<Atendimento, 'funcionario' | 'obs' | 'volume' | 'volume_faixa' | 'deslocamentos' | 'veiculo'>>) => (emAndamento ? ops.editarRascunho(a.id, patch) : ops.editarFinalizado(a, patch));
@@ -413,37 +415,31 @@ export function AtendimentoScreen({ data, nav, coletaId, atendimentoId }: { data
     <PageHead title={a.tipo === 'completo' ? `${cicloTipo.nome} ${n}` : 'Atividade individual'} subtitle={a.inicio ? `Início ${horaBR(a.inicio)}` : 'Registro importado'}
       action={<StatusPill label={emAndamento ? (pausada ? 'Pausado' : 'Em andamento') : 'Finalizado'} tone={emAndamento ? (pausada ? 'warning' : 'accent') : 'success'} icon={emAndamento ? undefined : CheckIcon} />} />
 
-    {/* CD não atende veículos na pista. */}
-    {tipoDe(data, c.filial_id) === 'posto' ? <Card>
-      <Text style={t.label}>Tipo de veículo</Text>
-      {(() => {
-        const ativos = data.veiculos.filter(v => v.ativo !== false);
-        const atual = data.veiculos.find(v => v.id === a.veiculo);
-        const opcoes = atual && atual.ativo === false ? [...ativos, atual] : ativos;
-        return <ChoiceChips value={atual?.nome ?? ''} options={opcoes.map(v => v.nome)} onChange={nome => { const v = opcoes.find(x => x.nome === nome); editar({ veiculo: v && v.id !== a.veiculo ? v.id : '' }); }} />;
-      })()}
-    </Card> : null}
-
-    <Card>
-      <Text style={t.caption}>Tempo total{a.tipo === 'completo' ? ' (soma das etapas, sem pausas)' : ''}</Text>
-      <Relogio ativo={rodando} style={s.clock} texto={agora => fmtCrono(duracaoAtendimento(a, agora))} />
-    </Card>
-
-    {aberta && (
-      <Card style={s.running}>
-        <View style={s.row}>
+    {/* Relógio no centro: etapa atual em destaque, total do atendimento embaixo e Pausar/Finalizar ao alcance do polegar. */}
+    <Card style={[{ alignItems: 'stretch', overflow: 'hidden', gap: 6, paddingTop: 22 }, aberta ? s.running : null]}>
+      <View style={{ position: 'absolute', top: 0, right: 0, backgroundColor: corTM, paddingHorizontal: 12, paddingVertical: 5, borderBottomLeftRadius: 12 }}>
+        <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>TM</Text>
+      </View>
+      {aberta ? <>
+        <View style={[s.row, { justifyContent: 'center' }]}>
           <View style={[s.liveDot, pausada && { backgroundColor: colors.warning }]} />
-          <Text style={[t.section, s.flex]} numberOfLines={2}>{nomeAtv(data, aberta.atividade_id)}</Text>
+          <Text style={[t.section, { textAlign: 'center', flexShrink: 1 }]} numberOfLines={2}>{nomeAtv(data, aberta.atividade_id)}</Text>
         </View>
-        <Text style={t.caption}>Iniciada às {horaBR(aberta.inicio)}{aberta.pausas.length ? <Relogio ativo={rodando} texto={agora => ` · pausas ${fmtDur(pausaSeg(aberta, agora))}`} /> : null}</Text>
-        {ciclo && setores[setores.length - 1] ? <View style={s.row}><StatusPill label={`Setor: ${setores[setores.length - 1]}`} tone="accent" /></View> : null}
-        <Relogio ativo={rodando} style={[s.clock, { color: pausada ? colors.warning : colors.accentText }]} texto={agora => fmtCrono(duracaoEtapa(aberta, agora))} />
-        <View style={s.twoCol}>
+        <Text style={[t.caption, { textAlign: 'center' }]}>{pausada ? 'Pausada · ' : ''}Iniciada às {horaBR(aberta.inicio)}{aberta.pausas.length ? <Relogio ativo={rodando} texto={agora => ` · pausas ${fmtDur(pausaSeg(aberta, agora))}`} /> : null}</Text>
+        {ciclo && setores[setores.length - 1] ? <View style={[s.row, { justifyContent: 'center' }]}><StatusPill label={`Setor: ${setores[setores.length - 1]}`} tone="accent" /></View> : null}
+        <Relogio ativo={rodando} style={[s.clock, { fontSize: 64, lineHeight: 72, color: pausada ? colors.warning : colors.text }]} texto={agora => fmtCrono(duracaoEtapa(aberta, agora))} />
+      </> : <Text style={[t.section, { textAlign: 'center' }]}>{emAndamento ? (a.etapas.length ? 'Nenhuma etapa rodando' : 'Escolha a primeira atividade') : 'Atendimento finalizado'}</Text>}
+      <View style={[s.row, { justifyContent: 'center', gap: 6 }]}>
+        <Text style={t.caption}>{aberta ? 'Total do atendimento' : 'Tempo total'}{a.tipo === 'completo' ? ' (sem pausas)' : ''}</Text>
+        <Relogio ativo={rodando} style={aberta ? s.clockSmall : [s.clock, { fontSize: 40 }]} texto={agora => fmtCrono(duracaoAtendimento(a, agora))} />
+      </View>
+      {aberta ? (
+        <View style={[s.twoCol, { marginTop: 6 }]}>
           <Button title={pausada ? 'Retomar' : 'Pausar'} icon={pausada ? PlayIcon : TimerIcon} variant="secondary" style={s.flex} onPress={() => (pausada ? ops.retomar(a.id) : ops.pausar(a.id))} />
-          <Button title={a.tipo === 'isolada' ? 'Finalizar' : 'Finalizar etapa'} icon={StopIcon} style={s.flex} onPress={() => ops.finalizarEtapa(a.id)} />
+          <Button title={a.tipo === 'isolada' ? 'Finalizar' : 'Finalizar etapa'} icon={StopIcon} style={[s.flex, { flexGrow: 1.4 }]} onPress={() => ops.finalizarEtapa(a.id)} />
         </View>
-      </Card>
-    )}
+      ) : null}
+    </Card>
 
     {emAndamento && (a.tipo === 'completo' || !a.etapas.length) && <>
       <SectionHeader title={aberta ? 'Trocar para outra atividade' : a.etapas.length ? 'Adicionar outra atividade' : 'Primeira atividade'} />
@@ -480,7 +476,18 @@ export function AtendimentoScreen({ data, nav, coletaId, atendimentoId }: { data
       </Card>
     </>}
 
+    <SectionHeader title="Dados do atendimento" />
     <Card>
+      {/* CD não atende veículos na pista. */}
+      {tipoDe(data, c.filial_id) === 'posto' ? <>
+        <Text style={t.label}>Tipo de veículo</Text>
+        {(() => {
+          const ativos = data.veiculos.filter(v => v.ativo !== false);
+          const atual = data.veiculos.find(v => v.id === a.veiculo);
+          const opcoes = atual && atual.ativo === false ? [...ativos, atual] : ativos;
+          return <ChoiceChips value={atual?.nome ?? ''} options={opcoes.map(v => v.nome)} onChange={nome => { const v = opcoes.find(x => x.nome === nome); editar({ veiculo: v && v.id !== a.veiculo ? v.id : '' }); }} />;
+        })()}
+      </> : null}
       <Field label="Funcionário observado" value={a.funcionario} placeholder="Opcional" onChangeText={v => editar({ funcionario: v })} />
       {/* CD: quantidade movimentada (itens, volumes ou caixas). Posto: volume por faixa na roleta (≥ 10, ≤ 10, ≥ 20 … L,
           as mesmas do Dimensionamento): deslizar dentro do campo gira a roleta. */}

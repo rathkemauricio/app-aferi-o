@@ -29,7 +29,9 @@ type Dados = Record<string, { checks: string[]; notes: string[] }>;
 // Cores da tela: seguem o tema (ver ui/imersivo.ts). Os desenhos (bomba, medida-padrão) e as cores de resultado são fixos.
 const P: PaletaImersiva = paletaImersiva(darkColor);
 const MINT_ARTE = '#5fd39a', MUTED_ARTE = '#9fb0c9', LINHA_ARTE = '#2a3d62';
-const VERMELHO = '#ff4d5e', AZUL = '#3d8bff', VERDE = '#12b05a';
+const VERMELHO = '#ff4d5e', AZUL = '#3d8bff', VERDE = '#12b05a', AMBAR = '#f1a73a';
+// Faixa da régua de tolerância (−200 a +200 mL): vermelho, âmbar, verde (±50), âmbar, vermelho.
+const ZONAS = [{ peso: 2, cor: VERMELHO }, { peso: 1, cor: AMBAR }, { peso: 2, cor: VERDE }, { peso: 1, cor: AMBAR }, { peso: 2, cor: VERMELHO }];
 const COR_RES: Record<string, string> = { C: VERDE, OB: AZUL, NC: VERMELHO, NA: '#7d8799' };
 const PASSO = 0.42; // ângulo entre os bicos na roda (rad)
 
@@ -183,6 +185,9 @@ export function AfericaoInterativa({ filial, bicos, dados, criteriosCodigo, indi
   const panRegua = usePanGesture(configRegua);
   const fora = Math.abs(valor) > 100;
   const corRegua = fora ? VERMELHO : P.acao;
+  const perto = !fora && Math.abs(valor) > 50;
+  const corZona = fora ? VERMELHO : perto ? AMBAR : P.acao;
+  const fraseZona = fora ? 'Fora da tolerância de ±100 mL' : perto ? 'Dentro da tolerância, perto do limite' : 'Dentro da tolerância';
   const yv = yDoValor(valor), b = 26;
   const dRegua = `M${RX} ${RY0} L${RX} ${yv - 46} C ${RX} ${yv - 22}, ${RX - b} ${yv - 22}, ${RX - b} ${yv} C ${RX - b} ${yv + 22}, ${RX} ${yv + 22}, ${RX} ${yv + 46} L${RX} ${RY1}`;
 
@@ -317,11 +322,31 @@ export function AfericaoInterativa({ filial, bicos, dados, criteriosCodigo, indi
             </GestureDetector>
           </View>
 
-          {/* Leitura */}
-          <View style={e.leitura}>
-            <Text style={[e.num, { color: corRegua }]}>{valor > 0 ? `+${valor}` : valor}</Text>
-            <Text style={e.un}>mL</Text>
-            <View style={[e.tol, { backgroundColor: fora ? '#ff4d5e26' : P.acaoSoft }]}><Text style={{ color: fora ? P.perigo : P.destaqueTxt, fontWeight: '700', fontSize: 12 }}>{fora ? 'fora de ±100 mL' : 'dentro de ±100 mL'}</Text></View>
+          {/* Régua de tolerância: o desvio em mL é o número da tela; a faixa mostra a zona (verde até ±50, âmbar até
+              ±100, vermelho fora) e uma frase curta confirma a situação. */}
+          <View style={e.desvio}>
+            <View style={e.aba}><Text style={e.abaTxt}>AF</Text></View>
+            <Text style={e.sub}>Desvio na medida de 20 L · {modo === 'lenta' ? 'vazão lenta' : 'vazão rápida'}</Text>
+            <View style={e.leitura}>
+              <Text style={[e.num, { color: corZona }]}>{valor > 0 ? `+${valor}` : valor}</Text>
+              <Text style={e.un}>mL</Text>
+            </View>
+            <View style={e.zonas} accessibilityLabel={`Zona: ${fraseZona}`}>
+              {ZONAS.map((z, i) => <View key={i} style={[{ flex: z.peso, backgroundColor: z.cor, opacity: 0.85 }, i === 0 && { borderTopLeftRadius: 4, borderBottomLeftRadius: 4 }, i === ZONAS.length - 1 && { borderTopRightRadius: 4, borderBottomRightRadius: 4 }]} />)}
+              <View style={[e.marca, { left: `${((Math.max(-200, Math.min(200, valor)) + 200) / 400) * 100}%` }]} />
+            </View>
+            <View style={[e.linha, { justifyContent: 'space-between' }]}>
+              {['−200', '−100', '0', '+100', '+200'].map(t => <Text key={t} style={[e.sub, { fontVariant: ['tabular-nums'] }]}>{t}</Text>)}
+            </View>
+            <Text style={[e.zonaTxt, { color: corZona }]}>{fraseZona}</Text>
+            <View style={e.vals}>
+              {([['Lenta', 0], ['Rápida', 1]] as const).map(([rot, i]) => (
+                <View key={rot} style={[e.val, idxModo === i && { borderColor: P.acao }]}>
+                  <Text style={e.sub}>{rot}</Text>
+                  <Text style={e.valNum}>{fmt(checks[i])}</Text>
+                </View>
+              ))}
+            </View>
           </View>
 
           <View style={e.linha}>
@@ -330,15 +355,6 @@ export function AfericaoInterativa({ filial, bicos, dados, criteriosCodigo, indi
               <Text style={[e.btnTxt, { color: P.acaoTxt }]}>{enchendo ? 'Abastecendo…' : 'Segure para abastecer'}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" onPress={esvaziar} style={[e.btn, { backgroundColor: P.painel2 }]}><Text style={e.btnTxt}>Esvaziar</Text></Pressable>
-          </View>
-
-          <View style={e.vals}>
-            {([['Lenta', 0], ['Rápida', 1]] as const).map(([rot, i]) => (
-              <View key={rot} style={[e.val, idxModo === i && { borderColor: P.acao }]}>
-                <Text style={e.sub}>{rot}</Text>
-                <Text style={e.valNum}>{fmt(checks[i])}</Text>
-              </View>
-            ))}
           </View>
 
           {/* Itens do bico */}
@@ -360,7 +376,7 @@ export function AfericaoInterativa({ filial, bicos, dados, criteriosCodigo, indi
                       const on = v === k;
                       return (
                         <Pressable key={k} accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={`${c}: ${k}`} onPress={() => marcar(c, k)}
-                          style={[e.cod, { borderColor: COR_RES[k], backgroundColor: on ? COR_RES[k] : 'transparent' }, on && k === 'NC' && { boxShadow: `0 0 10px 1px ${VERMELHO}99` }]}>
+                          style={[e.cod, { borderColor: COR_RES[k], backgroundColor: on ? COR_RES[k] : 'transparent' }]}>
                           <Text style={[e.codTxt, { color: on ? '#fff' : COR_RES[k] }]}>{k}</Text>
                         </Pressable>
                       );
@@ -504,7 +520,12 @@ const criarEstilos = () => StyleSheet.create({
   leitura: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
   num: { fontSize: 44, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: -1 },
   un: { color: P.muted, fontWeight: '700' },
-  tol: { marginLeft: 'auto', borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4 },
+  desvio: { backgroundColor: P.painel, borderRadius: 18, padding: 14, paddingTop: 16, gap: 8, overflow: 'hidden' },
+  aba: { position: 'absolute', top: 0, right: 0, backgroundColor: '#6b3fa0', paddingHorizontal: 12, paddingVertical: 5, borderBottomLeftRadius: 12 },
+  abaTxt: { color: '#fff', fontSize: 12, fontWeight: '800' },
+  zonas: { flexDirection: 'row', height: 14, borderRadius: 4, marginTop: 4 },
+  marca: { position: 'absolute', top: -5, width: 4, height: 24, marginLeft: -2, borderRadius: 2, backgroundColor: P.fg },
+  zonaTxt: { fontSize: 14, fontWeight: '800' },
   btn: { borderRadius: 14, paddingVertical: 15, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center' },
   btnTxt: { color: P.fg, fontWeight: '800', fontSize: 15 },
   vals: { flexDirection: 'row', gap: 8 },

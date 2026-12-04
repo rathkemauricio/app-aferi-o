@@ -13,7 +13,7 @@ import { tocar } from '../../lib/sons';
 import { shareText } from '../../lib/share';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { dataBR, esc, imprimirHtml, rotuloFilial } from '../../lib/util';
-import { ArrowRightIcon, BarcodeIcon, EyeSlashIcon, HourglassIcon, CaretDownIcon, FloppyDiskIcon, ClockCounterClockwiseIcon, DotsThreeVerticalIcon, EraserIcon, KeyboardIcon, PauseIcon, PencilSimpleIcon, PlayIcon, ResetIcon, TrashIcon, CaretLeftIcon, CaretRightIcon, CheckIcon, FileCsvIcon, MagnifyingGlassIcon, MinusIcon, PackageIcon, PlusIcon, PrinterIcon, StorefrontIcon, UploadSimpleIcon } from '../../ui/icons';
+import { ArrowRightIcon, BarcodeIcon, EyeSlashIcon, HourglassIcon, CaretDownIcon, FloppyDiskIcon, ClockCounterClockwiseIcon, DotsThreeVerticalIcon, EraserIcon, KeyboardIcon, PauseIcon, PencilSimpleIcon, PlayIcon, ResetIcon, TrashIcon, CaretLeftIcon, CaretRightIcon, CheckIcon, EnvelopeSimpleIcon, FileCsvIcon, MagnifyingGlassIcon, MinusIcon, PackageIcon, PlusIcon, PrinterIcon, StorefrontIcon, UploadSimpleIcon } from '../../ui/icons';
 import { confirmAction, EmptyState, Field, notify, Sheet } from '../../ui/kit';
 import { pageMaxWidth, space, ThemeContext, type ThemeColors } from '../../ui/theme';
 import { Carregando } from '../../ui/carregando';
@@ -28,9 +28,11 @@ import {
 } from './store';
 import { lerPdfBarras } from './barras';
 import { htmlDivergencias, htmlDoInventario, type LinhaDivergente } from './impressao';
+import { COR_SITUACAO, copiarParaEmail, corAcuracia, relatorioEmail } from './email';
 import { Deslizavel } from '../tempos/Deslizavel';
 import { aoReiniciarContagens } from '../../lib/ganchosTutorial';
 import { Alvo, RolagemTutorial } from '../../tutoriais';
+import { estiloDoModulo } from '../../ui/cardModulo';
 import { LeitorCamera, LeitorDaFilial, SeletorModo } from './SemLeitor';
 
 // Cores do design da Contagem de Estoque (cabeçalho azul-marinho, ação principal âmbar).
@@ -1696,7 +1698,7 @@ function Coleta({ ct, r, ativa, produtos, itens, lista, q, sel, setSel, rodadas,
   const [semCadastro, setSemCadastro] = useState<string | null>(null);
   const [cadastrando, setCadastrando] = useState(false);
   const minhas = useMinhasColetas(ct, r);
-  const modo = useContext(ThemeContext).mode;
+  const verSaldo = useContext(SaldoVisivel);
   const layoutColeta = usePreferencias().layoutColeta;
   const campo = useRef<ComponentRef<typeof TextInput>>(null);
   const campoQtd = useRef<ComponentRef<typeof TextInput>>(null);
@@ -1914,9 +1916,9 @@ function Coleta({ ct, r, ativa, produtos, itens, lista, q, sel, setSel, rodadas,
               <Text style={[k.cNome, { color: c.text }]} numberOfLines={2}>{p.nome}</Text>
               <Text style={[k.cap, { color: c.textMuted }]} numberOfLines={1}>{p.categoria}{p.saldo === 0 ? `  ·  ${rotuloSemSaldo(p, catsArquivo)}` : ''}</Text>
               <View style={[k.linha, { gap: 6 }]}>
-                {mini('Saldo Petros', p.saldo === 0 && !catsArquivo.has(p.categoria) ? '?' : fmtQ(p.saldo))}
+                {mini('Saldo Petros', !verSaldo ? 'oculto' : p.saldo === 0 && !catsArquivo.has(p.categoria) ? '?' : fmtQ(p.saldo))}
                 {mini('Coletado', fmtQ(ja ?? 0))}
-                {mini('Diferença', dif === null ? '—' : `${dif > 0 ? '+' : ''}${fmtQ(dif)}`, dif ? (dif < 0 ? c.danger : c.warning) : dif === 0 ? c.success : undefined)}
+                {verSaldo ? mini('Diferença', dif === null ? '—' : `${dif > 0 ? '+' : ''}${fmtQ(dif)}`, dif ? (dif < 0 ? c.danger : c.warning) : dif === 0 ? c.success : undefined) : null}
               </View>
               {/* Quantidade de cada contagem (1ª, 2ª e 3ª) — a atual em destaque */}
               <View style={[k.linha, { gap: 6 }]}>
@@ -1955,26 +1957,31 @@ function Coleta({ ct, r, ativa, produtos, itens, lista, q, sel, setSel, rodadas,
   );
   }
 
-  // Layout simples e familiar: leitura → quadro amarelo do item → quantidade → últimas coletas → botões grandes embaixo.
+  // Layout "Foco no item": leitura → cartão do item (categoria na aba, quantidade grande com − e +) → últimas
+  // coletas → Salvar largo embaixo, com Apagar e Corrigir dos lados.
   const corAviso = aviso ? (aviso.tom === 'ok' ? c.success : c.danger) : c.textMuted;
-  const amarelo = modo === 'dark' ? '#3b3418' : '#fff4bf';
-  const linhaInfo = (rotulo: string, valor: string, grande = false) => (
-    <View style={k.infoLinha}>
-      <Text style={[k.infoRot, { color: c.textMuted }]}>{rotulo}</Text>
-      <Text style={[grande ? k.infoValG : k.infoVal, { color: c.text }]} numberOfLines={grande ? 3 : 1}>{valor}</Text>
-    </View>
-  );
+  const corModulo = estiloDoModulo('coleta').cor;
   // Últimas coletas com o total antes e depois de cada uma (da mais recente para a mais antiga).
   const ultimas = (() => {
     let total = ja ?? 0;
     return hist.slice(0, 5).map(([hora, n]) => { const linha = { hora, antes: total - n, n, total }; total -= n; return linha; });
   })();
   const temQtd = !!qtd.trim() && pendente;
-  const botao = (rotulo: string, Icone: typeof CheckIcon, onPress: () => void, opc: { fundo?: string; cor?: string; desab?: boolean; destaque?: boolean } = {}) => (
+  const numQtd = () => { const t = qtd.trim(); const n = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t); return Number.isFinite(n) ? n : 0; };
+  const passo = (d: number) => { const n = Math.max(0, Math.round((numQtd() + d) * 1000) / 1000); setQtd(n ? String(n).replace('.', ',') : ''); };
+  const saldoTxt = !p ? '—' : !verSaldo ? 'oculto' : p.saldo === 0 && !catsArquivo.has(p.categoria) ? '?' : fmtQ(p.saldo);
+  const dado = (rotulo: string, valor: string, nota?: string) => (
+    <View style={[k.focoDado, { backgroundColor: c.surfaceMuted }]}>
+      <Text style={[k.focoDadoRot, { color: c.textMuted }]} numberOfLines={1}>{rotulo}</Text>
+      <Text style={[k.focoDadoVal, { color: valor === 'oculto' || valor === '—' ? c.textFaint : c.text }]} numberOfLines={1}>{valor}</Text>
+      {nota ? <Text style={[k.focoDadoRot, { color: c.textMuted, fontWeight: '600' }]} numberOfLines={1}>{nota}</Text> : null}
+    </View>
+  );
+  const lateral = (rotulo: string, Icone: typeof CheckIcon, onPress: () => void, opc: { cor?: string; desab?: boolean } = {}) => (
     <Pressable accessibilityRole="button" accessibilityLabel={rotulo} accessibilityState={{ disabled: !!opc.desab }} disabled={opc.desab} onPress={onPress} style={k.acao}>
       {({ pressed }) => <>
-        <View style={[k.acaoBola, { backgroundColor: opc.fundo ?? c.surface, borderColor: opc.destaque ? P.acao : c.borderStrong }, opc.desab && { opacity: 0.35 }, pressed && { transform: [{ scale: 0.94 }] }]}>
-          <Icone size={24} color={opc.cor ?? c.text} weight={opc.destaque ? 'fill' : 'regular'} />
+        <View style={[k.acaoBola, { backgroundColor: c.surface, borderColor: c.borderStrong }, opc.desab && { opacity: 0.35 }, pressed && { transform: [{ scale: 0.94 }] }]}>
+          <Icone size={22} color={opc.cor ?? c.text} />
         </View>
         <Text style={[k.acaoTxt, { color: opc.desab ? c.textFaint : c.text }]}>{rotulo}</Text>
       </>}
@@ -1996,41 +2003,73 @@ function Coleta({ ct, r, ativa, produtos, itens, lista, q, sel, setSel, rodadas,
         {aviso ? <Text style={[k.avisoG, { color: corAviso }]} numberOfLines={3}>{aviso.txt}</Text> : null}
         {botaoCadastrar}
 
-        {/* Quadro do item (sempre visível; vazio até ler um código). Arrastar para o lado também corrige/zera. */}
-        <Deslizavel key={p?.codigo ?? 'vazio'} raio={12} direita={{ ...ARRASTE_CORRIGIR, habilitada: !!p && ja !== null }} esquerda={{ ...ARRASTE_ZERAR, habilitada: !!p && !!ja }}
+        {/* Cartão do item (sempre visível; vazio até ler um código). Arrastar para o lado também corrige/zera. */}
+        <Deslizavel key={p?.codigo ?? 'vazio'} raio={16} direita={{ ...ARRASTE_CORRIGIR, habilitada: !!p && ja !== null }} esquerda={{ ...ARRASTE_ZERAR, habilitada: !!p && !!ja }}
           onDireita={abrirCorrecao} onEsquerda={() => { if (p) zerarItem(ct, r, p, ja ?? 0, meu, feito); }} onBloqueada={() => undefined}>
-          <View style={[k.info, { backgroundColor: amarelo, borderColor: pendente ? P.acao : 'transparent' }]}>
-            {linhaInfo('Categoria', p?.categoria ?? '')}
-            {linhaInfo('Produto', p?.nome ?? '', true)}
-            {linhaInfo('Código', p ? `${p.codigo}${lido && lido !== p.codigo ? `   (lido ${lido})` : ''}` : '')}
-            {linhaInfo('Saldo no sistema', p ? (p.saldo === 0 && !catsArquivo.has(p.categoria) ? 'desconhecido (não veio no arquivo)' : `${fmtQ(p.saldo)}${p.saldo === 0 ? '  (zerado no Petros)' : ''}`) : '')}
-            {linhaInfo('Já coletado', p ? fmtQ(ja ?? 0) : '')}
-            {linhaInfo('Por contagem', p ? rotRodadas : '')}
+          <View style={[k.foco, { backgroundColor: c.surface, borderColor: pendente ? P.acao : c.border }]}>
+            {p ? (
+              <View style={[k.focoAba, { backgroundColor: corModulo }]}>
+                <Text style={k.focoAbaTxt} numberOfLines={1}>{p.categoria || 'Sem categoria'}</Text>
+              </View>
+            ) : null}
+            <Text style={[k.focoNome, { color: p ? c.text : c.textMuted, marginRight: p ? 96 : 0 }]} numberOfLines={3}>{p?.nome ?? 'Leia o código de um item'}</Text>
+            <Text style={[k.focoCod, { color: c.textMuted }]} numberOfLines={1}>
+              {p ? `Cód. ${p.codigo}${lido && lido !== p.codigo ? `  ·  lido ${lido}` : ''}` : `${lista.length.toLocaleString('pt-BR')} itens nesta contagem`}
+            </Text>
+
+            {p ? (
+              <View style={[k.linha, { gap: 8, marginTop: 4 }]}>
+                {dado('Saldo no sistema', saldoTxt, verSaldo && p.saldo === 0 ? (catsArquivo.has(p.categoria) ? 'zerado no Petros' : 'não veio no arquivo') : undefined)}
+                {dado(`Já coletado na ${r}ª`, fmtQ(ja ?? 0))}
+              </View>
+            ) : null}
+
+            {/* Quantidade: o maior número da tela, com − e + dos lados */}
+            {pendente && p ? (
+              <View style={[k.linha, { gap: 8, marginTop: 6 }]}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Diminuir 1" onPress={() => passo(-1)} style={({ pressed }) => [k.focoPasso, { backgroundColor: c.surfaceMuted, borderColor: c.borderStrong }, pressed && { opacity: 0.7 }]}>
+                  <MinusIcon size={26} color={c.text} weight="bold" />
+                </Pressable>
+                <TextInput ref={campoQtd} autoFocus value={qtd} onChangeText={setQtd} onSubmitEditing={e => registrar(e.nativeEvent.text)} submitBehavior="submit" blurOnSubmit={false}
+                  placeholder="0" placeholderTextColor={c.textFaint} keyboardType="decimal-pad" returnKeyType="done" selectTextOnFocus
+                  style={[k.focoQtd, { color: c.text, backgroundColor: c.campo, borderColor: P.acao }]} accessibilityLabel={`Quantidade contada de ${p.nome}`} />
+                <Pressable accessibilityRole="button" accessibilityLabel="Somar 1" onPress={() => passo(1)} style={({ pressed }) => [k.focoPasso, { backgroundColor: c.surfaceMuted, borderColor: c.borderStrong }, pressed && { opacity: 0.7 }]}>
+                  <PlusIcon size={26} color={c.text} weight="bold" />
+                </Pressable>
+              </View>
+            ) : (
+              <View style={[k.focoEspera, { borderColor: c.border }]}>
+                <Text style={[k.cTxt, { color: c.textMuted, textAlign: 'center' }]}>{p ? 'Leia o código de novo para somar' : 'A quantidade é pedida depois da leitura'}</Text>
+              </View>
+            )}
+
+            {/* Quantidade de cada contagem: a atual em destaque */}
+            {p ? (
+              <View style={[k.focoRodadas, { borderTopColor: c.border }]}>
+                {porRodada.map((v, i) => (
+                  <View key={i} style={k.focoRodada}>
+                    <Text style={[k.focoDadoRot, { color: i + 1 === r ? c.text : c.textMuted }]}>{i + 1}ª contagem</Text>
+                    <Text style={[k.focoRodadaVal, { color: v === null ? c.textFaint : c.text }, i + 1 === r && { fontWeight: '800' }]}>{v === null ? '—' : fmtQ(v)}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
           </View>
         </Deslizavel>
 
-        {/* Quantidade */}
-        <Text style={[k.infoRot, { color: c.text, marginTop: 4 }]}>Quantidade</Text>
-        {pendente && p ? (
-          <TextInput ref={campoQtd} autoFocus value={qtd} onChangeText={setQtd} onSubmitEditing={e => registrar(e.nativeEvent.text)} submitBehavior="submit" blurOnSubmit={false}
-            placeholder="Digite a quantidade" placeholderTextColor={c.textFaint} keyboardType="decimal-pad" returnKeyType="done" selectTextOnFocus
-            style={[k.qtdG, { color: c.text, backgroundColor: c.surface, borderColor: P.acao }]} accessibilityLabel={`Quantidade contada de ${p.nome}`} />
-        ) : (
-          <View style={[k.qtdG, { backgroundColor: c.surface, borderColor: c.border, justifyContent: 'center' }]}>
-            <Text style={[k.cap, { color: c.textFaint, textAlign: 'center', fontSize: 16 }]}>{p ? 'Leia o código de novo para somar' : 'Leia o código primeiro'}</Text>
-          </View>
-        )}
-
         {/* Últimas coletas deste item */}
         {p ? (
-          <View style={{ marginTop: 6 }}>
-            <Text style={[k.infoRot, { color: c.text }]}>Últimas coletas deste item</Text>
+          <View style={[k.focoHist, { backgroundColor: c.surface, borderColor: c.border }]}>
+            <View style={k.linha}>
+              <Text style={[k.cTit, { color: c.text, fontSize: 16, flex: 1 }]}>Últimas coletas deste item</Text>
+              {hist.length > 5 ? <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setVerHist(true)}><Text style={[k.cap, k.b, { color: c.accentText }]}>Ver todas ({hist.length})</Text></Pressable> : null}
+            </View>
             <View style={[k.tabLinha, { borderBottomColor: c.borderStrong }]}>
               {['Hora', 'Antes', 'Adicionou', 'Total'].map((t, i) => <Text key={t} style={[k.tabCab, { color: c.textMuted, textAlign: i ? 'right' : 'left' }]}>{t}</Text>)}
             </View>
             {ultimas.length ? ultimas.map((u, i) => (
-              <View key={i} style={[k.tabLinha, { borderBottomColor: c.border }]}>
-                <Text style={[k.tabCel, { color: c.text }]}>{u.hora.slice(0, 5)}</Text>
+              <View key={i} style={[k.tabLinha, { borderBottomColor: c.border, borderBottomWidth: i < ultimas.length - 1 ? 1 : 0 }]}>
+                <Text style={[k.tabCel, { color: c.textMuted }]}>{u.hora.slice(0, 5)}</Text>
                 <Text style={[k.tabCel, { color: c.text, textAlign: 'right' }]}>{fmtQ(u.antes)}</Text>
                 <Text style={[k.tabCel, { color: u.n < 0 ? c.danger : c.text, textAlign: 'right' }]}>{u.n > 0 ? '+' : ''}{fmtQ(u.n)}</Text>
                 <Text style={[k.tabCel, k.b, { color: c.text, textAlign: 'right' }]}>{fmtQ(u.total)}</Text>
@@ -2040,11 +2079,15 @@ function Coleta({ ct, r, ativa, produtos, itens, lista, q, sel, setSel, rodadas,
         ) : null}
       </ScrollView>
 
-      {/* Botões grandes, com nome */}
-      <View style={[k.acoes, { backgroundColor: c.surface, borderTopColor: c.border, paddingBottom: Math.max(insets.bottom, 10) }]}>
-        {botao('Apagar', EraserIcon, apagar, { cor: c.danger })}
-        {botao('Salvar', FloppyDiskIcon, () => registrar(qtd), { fundo: temQtd ? P.acao : undefined, cor: temQtd ? P.acaoTxt : undefined, desab: !temQtd, destaque: temQtd })}
-        {botao('Corrigir', PencilSimpleIcon, abrirCorrecao, { desab: !p || ja === null })}
+      {/* Salvar largo no meio, ao alcance do polegar; Apagar e Corrigir dos lados */}
+      <View style={[k.acoes, { backgroundColor: c.surface, borderTopColor: c.border, paddingBottom: Math.max(insets.bottom, 10), alignItems: 'flex-start', paddingHorizontal: space.md, gap: space.sm }]}>
+        {lateral('Apagar', EraserIcon, apagar, { cor: c.danger })}
+        <Pressable accessibilityRole="button" accessibilityLabel="Salvar" accessibilityState={{ disabled: !temQtd }} disabled={!temQtd} onPress={() => registrar(qtd)}
+          style={({ pressed }) => [k.focoSalvar, { backgroundColor: temQtd ? P.acao : c.surfaceMuted }, pressed && { opacity: 0.85 }]}>
+          <FloppyDiskIcon size={22} color={temQtd ? P.acaoTxt : c.textFaint} weight={temQtd ? 'fill' : 'regular'} />
+          <Text style={[k.botaoTxt, { color: temQtd ? P.acaoTxt : c.textFaint }]}>{temQtd ? `Salvar ${qtd.trim()}` : 'Salvar'}</Text>
+        </Pressable>
+        {lateral('Corrigir', PencilSimpleIcon, abrirCorrecao, { desab: !p || ja === null })}
       </View>
       {janelas}
     </View>
@@ -2134,6 +2177,16 @@ function Relatorio({ inv, dados, nav, divergentes, contagem: soDela }: { inv: In
       notify('Resultado enviado ao Petros', `${r.enviados.toLocaleString('pt-BR')} itens enviados.`);
     } catch (e) { notify('Não enviado ao Petros', e instanceof Error ? e.message : ''); } finally { setEnviando(false); }
   };
+  const [copiado, setCopiado] = useState<string | null>(null);
+  const copiarEmail = async () => {
+    if (!rel) return;
+    const tempos = contagens.map(ct => ({ nome: ct.nome, texto: textoTempo(ct, inv, Date.now(), contagens.length > 1) }));
+    const geral = !soDela && produtos ? percentualGeral(produtos, contagens, col.list) : null;
+    try {
+      const como = await copiarParaEmail(relatorioEmail({ inv, filialNome: filial, usuario, soDela: soDela?.nome, rel, geral, tempos }));
+      setCopiado(como === 'html' ? 'Copiado com os gráficos. Cole no corpo do e-mail (Ctrl+V).' : como === 'texto' ? 'Copiado como texto simples. Cole no corpo do e-mail.' : null);
+    } catch (e) { notify('Não foi possível copiar', e instanceof Error ? e.message : ''); }
+  };
   const imprimir = async (soDivergencias = false) => {
     if (!rel || !produtos) return;
     // Mesmo formato do módulo Inventários: resumo, categorias, contagens e, numa folha separada no fim, o
@@ -2141,10 +2194,6 @@ function Relatorio({ inv, dados, nav, divergentes, contagem: soDela }: { inv: In
     const html = htmlDoInventario({ inv, filialNome: filial, usuario, produtos, contagens: dados.contagens, coletas: col.list, contagem: soDela, soDivergencias });
     try { await imprimirHtml(html, soDivergencias ? `Divergências ${rotuloInv(inv)}` : `Inventário ${rotuloInv(inv)}`, true); } catch (e) { notify('Não foi possível gerar o PDF', e instanceof Error ? e.message : ''); }
   };
-
-  const tile = (n: number, t: string, cores: [string, string]) => (
-    <View style={[k.tile, { backgroundColor: cores[0], borderTopColor: cores[1] }]}><Text style={[k.tileN, { color: c.text }]}>{n.toLocaleString('pt-BR')}</Text><Text style={[k.b, { color: c.text }]}>{t}</Text></View>
-  );
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
@@ -2154,48 +2203,80 @@ function Relatorio({ inv, dados, nav, divergentes, contagem: soDela }: { inv: In
         <Botao titulo="Voltar ao início" tipo="s" onPress={nav.inicio} />
       </>}>
         {!rel ? <Carregando texto="Montando o relatório…" /> : <>
-          <View style={k.linha}>
-            {tile(rel.corretos, 'Corretos', [c.successSoft, c.success])}
-            {tile(rel.divergentes, 'Divergentes', [c.dangerSoft, c.danger])}
-            {tile(rel.naoEncontrados, 'Não encontrados', [c.accentSoft, c.accent])}
-          </View>
           {(() => {
             const t = porCategoria(rel.linhas).total;
             const geralTela = !soDela && produtos ? percentualGeral(produtos, contagens, col.list) : null;
+            const totItens = rel.corretos + rel.divergentes + rel.naoEncontrados;
+            const partes: [number, string, string][] = [[rel.corretos, 'Corretos', COR_SITUACAO.corretos], [rel.divergentes, 'Divergentes', COR_SITUACAO.divergentes], [rel.naoEncontrados, 'Não encontrados', COR_SITUACAO.naoEncontrados]];
             return (
               <Cartao>
-                <View style={k.linha}>
+                <Text style={[k.cTit, { color: c.text }]}>Situação dos itens</Text>
+                <View style={[k.linha, { alignItems: 'flex-end', gap: space.lg }]}>
                   <View style={{ flex: 1 }}>
-                    <Text style={[k.cap, { color: c.textMuted }]}>{soDela ? 'Percentual da contagem' : 'Percentual contado'} (contado ÷ sistema)</Text>
-                    <Text style={[k.monoM, k.b, { color: c.text, fontSize: 22 }]}>{t.acuracia === null ? '—' : `${fmtQ(t.acuracia)}%`}</Text>
-                    <Text style={[k.cap, { color: c.textMuted }]}>{fmtQ(t.contagem)} de {fmtQ(t.sistema)} unidades</Text>
+                    <Text style={[k.relN, { color: c.text }]}>{t.acuracia === null ? '—' : `${fmtQ(t.acuracia)}%`}</Text>
+                    <Text style={[k.cap, { color: c.textMuted }]}>{soDela ? 'da contagem' : 'contado'} · {fmtQ(t.contagem)} de {fmtQ(t.sistema)} unidades</Text>
                   </View>
                   {geralTela ? (
                     <View style={{ flex: 1 }}>
-                      <Text style={[k.cap, { color: c.textMuted }]}>Percentual geral dos itens com saldo</Text>
-                      <Text style={[k.monoM, k.b, { color: c.text, fontSize: 22 }]}>{fmtQ(Math.round(geralTela.pct * 1000) / 10)}%</Text>
-                      <Text style={[k.cap, { color: c.textMuted }]}>{geralTela.coletados.toLocaleString('pt-BR')} de {geralTela.itens.toLocaleString('pt-BR')} itens coletados</Text>
+                      <Text style={[k.relN, { color: c.text, fontSize: 22 }]}>{fmtQ(Math.round(geralTela.pct * 1000) / 10)}%</Text>
+                      <Text style={[k.cap, { color: c.textMuted }]}>geral dos itens com saldo · {geralTela.coletados.toLocaleString('pt-BR')} de {geralTela.itens.toLocaleString('pt-BR')} coletados</Text>
                     </View>
                   ) : null}
                 </View>
+                <BarraPartes partes={partes.map(([v, , cor]) => [v, cor])} altura={16} trilho={c.surfaceMuted} />
+                {partes.map(([v, rot, cor]) => (
+                  <View key={rot} style={[k.linha, { paddingVertical: 2 }]}>
+                    <View style={[k.relPonto, { backgroundColor: cor }]} />
+                    <Text style={[k.cTxt, { color: c.text, flex: 1 }]}>{rot}</Text>
+                    <Text style={[k.relNum, { color: c.text, minWidth: 44, textAlign: 'right' }]}>{v.toLocaleString('pt-BR')}</Text>
+                    <Text style={[k.relNum, { color: c.textMuted, width: 48, textAlign: 'right' }]}>{totItens ? `${Math.round((v / totItens) * 100)}%` : '—'}</Text>
+                  </View>
+                ))}
               </Cartao>
             );
           })()}
           <Cartao>
-            <Text style={[k.cTit, { color: c.text }]}>Resultado em R$</Text>
-            {([['A preço de custo', rel.custo, rel.temCusto], ['A preço de venda', rel.venda, rel.temVenda]] as const).map(([t, v, tem]) => (
-              <View key={t} style={[k.linha, { alignItems: 'flex-start', paddingVertical: 6 }]}>
-                <Text style={[k.cTxt, k.b, { color: c.text, flex: 1 }]}>{t}</Text>
-                {tem ? (
-                  <View style={{ alignItems: 'flex-end' }}>
-                    <Text style={[k.monoM, { color: c.danger }]}>Faltas {brl(v.faltas)}</Text>
-                    <Text style={[k.monoM, { color: c.warning }]}>Sobras {brl(v.sobras)}</Text>
-                    <Text style={[k.monoM, k.b, { color: v.resultado < 0 ? c.danger : c.text }]}>Resultado {brl(v.resultado)}</Text>
+            <Text style={[k.cTit, { color: c.text }]}>Faltas e sobras em R$</Text>
+            {(() => {
+              const linhas = ([['Preço de custo', rel.custo, rel.temCusto], ['Preço de venda', rel.venda, rel.temVenda]] as const);
+              const max = Math.max(1, ...linhas.filter(([, , tem]) => tem).flatMap(([, v]) => [Math.abs(v.faltas), Math.abs(v.sobras)]));
+              return linhas.map(([t, v, tem], i) => (
+                <View key={t} style={{ gap: 6, paddingTop: i ? 10 : 2, borderTopWidth: i ? 1 : 0, borderTopColor: c.border }}>
+                  <View style={k.linha}>
+                    <Text style={[k.cTxt, k.b, { color: c.text, flex: 1 }]}>{t}</Text>
+                    {tem ? <Text style={[k.relNum, { color: v.resultado < 0 ? c.danger : c.text }]}>Resultado {brl(v.resultado)}</Text> : <Text style={[k.cap, { color: c.textMuted }]}>sem o PDF de preços</Text>}
                   </View>
-                ) : <Text style={[k.cap, { color: c.textMuted }]}>sem o PDF</Text>}
-              </View>
-            ))}
+                  {tem ? ([['Faltas', v.faltas, COR_SITUACAO.faltas], ['Sobras', v.sobras, COR_SITUACAO.sobras]] as const).map(([r, x, cor]) => (
+                    <View key={r} style={[k.linha, { gap: 10 }]}>
+                      <Text style={[k.cap, { color: c.textMuted, width: 52 }]}>{r}</Text>
+                      <View style={{ flex: 1 }}><BarraPartes partes={[[Math.abs(x) / max, cor], [1 - Math.abs(x) / max, c.surfaceMuted]]} altura={10} trilho={c.surfaceMuted} /></View>
+                      <Text style={[k.relNum, { color: c.text, minWidth: 96, textAlign: 'right' }]}>{brl(Math.abs(x))}</Text>
+                    </View>
+                  )) : null}
+                </View>
+              ));
+            })()}
           </Cartao>
+          {(() => {
+            const cats = porCategoria(rel.linhas).categorias.filter(x => x.sistema > 0 || x.contagem > 0);
+            if (!cats.length) return null;
+            return (
+              <Cartao>
+                <Text style={[k.cTit, { color: c.text }]}>Acurácia por categoria</Text>
+                <Text style={[k.cap, { color: c.textMuted }]}>Contado ÷ sistema. Verde perto de 100%; âmbar até 5 pontos de diferença; vermelho além disso.</Text>
+                {cats.map(x => (
+                  <View key={x.nome} style={{ gap: 4, paddingVertical: 4 }}>
+                    <View style={k.linha}>
+                      <Text style={[k.cTxt, { color: c.text, flex: 1 }]} numberOfLines={1}>{x.nome || 'Sem categoria'}</Text>
+                      <Text style={[k.relNum, k.b, { color: c.text }]}>{x.acuracia === null ? '—' : `${fmtQ(x.acuracia)}%`}</Text>
+                      <Text style={[k.relNum, { color: x.resultado < 0 ? c.danger : x.resultado > 0 ? c.warning : c.textMuted, minWidth: 64, textAlign: 'right' }]}>{x.resultado > 0 ? '+' : ''}{fmtQ(x.resultado)} un.</Text>
+                    </View>
+                    <BarraPartes partes={[[Math.min(100, x.acuracia ?? 0), corAcuracia(x.acuracia)], [100 - Math.min(100, x.acuracia ?? 0), c.surfaceMuted]]} altura={8} trilho={c.surfaceMuted} />
+                  </View>
+                ))}
+              </Cartao>
+            );
+          })()}
           <Cartao>
             <Text style={[k.cTit, { color: c.text }]}>{soDela ? 'Início e pausas' : 'Início e pausas das contagens'}</Text>
             {contagens.map(ct => (
@@ -2221,8 +2302,8 @@ function Relatorio({ inv, dados, nav, divergentes, contagem: soDela }: { inv: In
                     <Text style={[k.cTxt, { color: c.text }]} numberOfLines={2}>{l.produto.nome}</Text>
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
-                    <Text style={[k.monoM, { color: c.text }]}>{fmtQ(l.qtd)} / {fmtQ(l.produto.saldo)}</Text>
-                    <Text style={[k.monoM, k.b, { color: l.diferenca < 0 ? c.danger : c.warning }]}>{l.diferenca > 0 ? '+' : ''}{fmtQ(l.diferenca)}</Text>
+                    <Text style={[k.relNum, { color: c.text }]}>{fmtQ(l.qtd)} / {fmtQ(l.produto.saldo)}</Text>
+                    <Text style={[k.relNum, k.b, { color: l.diferenca < 0 ? c.danger : c.warning }]}>{l.diferenca > 0 ? '+' : ''}{fmtQ(l.diferenca)}</Text>
                     {l.difCusto !== null || l.difVenda !== null ? <Text style={[k.cap, { color: c.textMuted }]}>{l.difCusto !== null ? `custo ${brl(l.difCusto)}` : ''}{l.difCusto !== null && l.difVenda !== null ? ' · ' : ''}{l.difVenda !== null ? `venda ${brl(l.difVenda)}` : ''}</Text> : null}
                   </View>
                 </View>
@@ -2233,21 +2314,25 @@ function Relatorio({ inv, dados, nav, divergentes, contagem: soDela }: { inv: In
             <Cartao>
               <Text style={[k.cTit, { color: c.text }]}>{soDela ? 'Resultado da contagem' : 'Resultado por contagem'}</Text>
               {rel.porContagem.map((p, i) => (
-                <View key={p.contagem.id} style={[k.linha, { alignItems: 'flex-start', paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: c.border }]}>
-                  <View style={{ flex: 1 }}><Text style={[k.cTit, { color: c.text, fontSize: 16 }]}>{p.contagem.nome}</Text><Text style={[k.cap, { color: c.textMuted }]}>{p.itens.toLocaleString('pt-BR')} itens · {fmtQ(p.contado)} de {fmtQ(p.sistema)} unidades</Text><Text style={[k.monoM, k.b, { color: c.text }]}>{fmtQ(Math.round(p.pct * 1000) / 10)}% contado</Text></View>
-                  <View style={{ alignItems: 'flex-end' }}>
-                    <Text style={[k.monoM, { color: c.text }]}>{p.corretos.toLocaleString('pt-BR')} corretos</Text>
-                    <Text style={[k.monoM, { color: c.text }]}>{p.divergentes.toLocaleString('pt-BR')} divergentes</Text>
-                    <Text style={[k.monoM, { color: c.text }]}>{p.naoEncontrados.toLocaleString('pt-BR')} não encontrados</Text>
+                <View key={p.contagem.id} style={{ gap: 6, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: c.border }}>
+                  <View style={k.linha}>
+                    <Text style={[k.cTit, { color: c.text, fontSize: 16, flex: 1 }]} numberOfLines={1}>{p.contagem.nome}</Text>
+                    <Text style={[k.relNum, k.b, { color: c.text }]}>{fmtQ(Math.round(p.pct * 1000) / 10)}% contado</Text>
                   </View>
+                  <BarraPartes partes={[[p.corretos, COR_SITUACAO.corretos], [p.divergentes, COR_SITUACAO.divergentes], [p.naoEncontrados, COR_SITUACAO.naoEncontrados]]} altura={10} trilho={c.surfaceMuted} />
+                  <Text style={[k.cap, { color: c.textMuted, fontVariant: ['tabular-nums'] }]}>
+                    {p.itens.toLocaleString('pt-BR')} itens · {fmtQ(p.contado)} de {fmtQ(p.sistema)} unidades · {p.corretos.toLocaleString('pt-BR')} corretos · {p.divergentes.toLocaleString('pt-BR')} divergentes · {p.naoEncontrados.toLocaleString('pt-BR')} não encontrados
+                  </Text>
                 </View>
               ))}
             </Cartao>
           )}
           <Cartao>
-            <Text style={[k.cTit, { color: c.text }]}>Também no painel web</Text>
+            <Text style={[k.cTit, { color: c.text }]}>Enviar e imprimir</Text>
             <Text style={[k.cTxt, { color: c.textMuted }]}>Este relatório fica disponível no dashboard e aqui no app.{inv.enviado_erp_em ? ` Resultado enviado ao Petros em ${dataBR(inv.enviado_erp_em)}.` : ''}</Text>
+            {copiado ? <Text style={[k.cap, k.b, { color: c.success }]}>{copiado}</Text> : null}
             <View style={[k.linha, { flexWrap: 'wrap' }]}>
+              <Pressable accessibilityRole="button" onPress={() => void copiarEmail()} style={[k.linha, k.acaoMini, { borderColor: P.acao, backgroundColor: P.acao }]}><EnvelopeSimpleIcon size={16} color={P.acaoTxt} /><Text style={[k.b, { color: P.acaoTxt }]}>{Platform.OS === 'web' ? 'Copiar para e-mail' : 'Enviar por e-mail'}</Text></Pressable>
               <Pressable accessibilityRole="button" onPress={() => void imprimir()} style={[k.linha, k.acaoMini, { borderColor: c.borderStrong }]}><PrinterIcon size={16} color={c.text} /><Text style={[k.b, { color: c.text }]}>PDF completo</Text></Pressable>
               <Pressable accessibilityRole="button" onPress={() => void imprimir(true)} style={[k.linha, k.acaoMini, { borderColor: c.borderStrong }]}><PrinterIcon size={16} color={c.text} /><Text style={[k.b, { color: c.text }]}>PDF só das divergências</Text></Pressable>
               <Pressable accessibilityRole="button" onPress={() => void exportar()} style={[k.linha, k.acaoMini, { borderColor: c.borderStrong }]}><FileCsvIcon size={16} color={c.text} /><Text style={[k.b, { color: c.text }]}>Arquivo para o Petros</Text></Pressable>
@@ -2256,6 +2341,16 @@ function Relatorio({ inv, dados, nav, divergentes, contagem: soDela }: { inv: In
           </Cartao>
         </>}
       </Corpo>
+    </View>
+  );
+}
+
+/** Barra horizontal em partes (gráfico do relatório): cada parte é [valor, cor], na proporção do total. */
+function BarraPartes({ partes, altura, trilho }: { partes: [number, string][]; altura: number; trilho: string }) {
+  const vis = partes.filter(([v]) => v > 0);
+  return (
+    <View style={{ flexDirection: 'row', height: altura, borderRadius: 3, overflow: 'hidden', backgroundColor: trilho }}>
+      {vis.map(([v, cor], i) => <View key={i} style={{ flex: v, backgroundColor: cor, marginLeft: i ? 2 : 0 }} />)}
     </View>
   );
 }
@@ -2337,9 +2432,25 @@ const k = StyleSheet.create({
   infoVal: { flex: 1, fontSize: 18, fontWeight: '600' },
   infoValG: { flex: 1, fontSize: 20, fontWeight: '800' },
   qtdG: { minHeight: 64, borderWidth: 2, borderRadius: 12, paddingHorizontal: 14, fontSize: 30, fontWeight: '800', textAlign: 'center' },
+  foco: { borderWidth: 1.5, borderRadius: 16, padding: 16, gap: 6, overflow: 'hidden' },
+  focoAba: { position: 'absolute', top: 0, right: 0, maxWidth: '45%', paddingHorizontal: 12, paddingVertical: 6, borderBottomLeftRadius: 12 },
+  focoAbaTxt: { color: '#fff', fontSize: 12, fontWeight: '800' },
+  focoNome: { fontSize: 21, fontWeight: '800', lineHeight: 26, letterSpacing: -0.2 },
+  focoCod: { fontSize: 14, fontVariant: ['tabular-nums'] },
+  focoDado: { flex: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, gap: 1 },
+  focoDadoRot: { fontSize: 12.5, fontWeight: '700' },
+  focoDadoVal: { fontSize: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  focoPasso: { width: 64, height: 76, borderRadius: 14, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  focoQtd: { flex: 1, minWidth: 0, width: 0, height: 76, borderWidth: 2, borderRadius: 14, paddingHorizontal: 8, fontSize: 44, fontWeight: '800', textAlign: 'center', fontVariant: ['tabular-nums'] },
+  focoEspera: { marginTop: 6, minHeight: 76, borderWidth: 1.5, borderStyle: 'dashed', borderRadius: 14, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+  focoRodadas: { flexDirection: 'row', borderTopWidth: 1, marginTop: 8, paddingTop: 10 },
+  focoRodada: { flex: 1, gap: 1 },
+  focoRodadaVal: { fontSize: 18, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  focoHist: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 12, gap: 2 },
+  focoSalvar: { flex: 1, minHeight: 56, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12 },
   tabLinha: { flexDirection: 'row', paddingVertical: 6, borderBottomWidth: 1 },
   tabCab: { flex: 1, fontSize: 14, fontWeight: '700' },
-  tabCel: { flex: 1, fontSize: 16, fontFamily: 'monospace' },
+  tabCel: { flex: 1, fontSize: 16, fontVariant: ['tabular-nums'] },
   acoes: { flexDirection: 'row', justifyContent: 'space-around', paddingTop: 8, borderTopWidth: 1 },
   acao: { alignItems: 'center', gap: 3, minWidth: 64 },
   acaoBola: { width: 50, height: 50, borderRadius: 25, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
@@ -2353,8 +2464,9 @@ const k = StyleSheet.create({
   totalTxt: { color: '#c9d4e2', fontSize: 16, flex: 1 },
   totalN: { color: '#fff', fontFamily: 'monospace', fontSize: 34, fontWeight: '700' },
   resN: { fontSize: 30, width: 92, fontVariant: ['tabular-nums'] },
-  tile: { flex: 1, borderRadius: 12, borderTopWidth: 5, padding: 12, gap: 2, minHeight: 92 },
-  tileN: { fontFamily: 'monospace', fontSize: 22, fontWeight: '700' },
+  relN: { fontSize: 34, fontWeight: '800', letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
+  relNum: { fontSize: 14.5, fontVariant: ['tabular-nums'] },
+  relPonto: { width: 10, height: 10, borderRadius: 2 },
   acaoMini: { borderWidth: 1.5, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
   classeChip: { borderWidth: 1.5, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
 });
