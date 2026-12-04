@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform, useColorScheme } from 'react-native';
 import { createContext, createElement, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { ehEscura, useAparencia } from '../lib/aparencia';
 
 // Tokens visuais do app (marca EasyAudit): azul-marinho e verde-menta, neutros frios e cores semânticas só para status.
 // Tema claro: botões principais em azul-marinho. Tema escuro: fundo marinho e botões em verde-menta.
@@ -194,11 +195,20 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => { void AsyncStorage.getItem(ESCALA_KEY).then(v => { const n = Number(v); if (v && (ESCALAS as readonly number[]).includes(n)) setEscalaState(n); }).catch(() => undefined); }, []);
   const setEscala = useCallback((e: number) => { setEscalaState(e); void AsyncStorage.setItem(ESCALA_KEY, String(e)).catch(() => undefined); }, []);
   const setPreferenciaTema = useCallback((p: PreferenciaTema) => { setPref(p); void AsyncStorage.setItem(THEME_KEY, p).catch(() => undefined); }, []);
-  const tema = (preferenciaTema === 'auto' ? temaPorId(sistema === 'dark' ? 'escuro' : 'claro') : temaPorId(preferenciaTema)) ?? TEMAS[0];
+  const escolhido = (preferenciaTema === 'auto' ? temaPorId(sistema === 'dark' ? 'escuro' : 'claro') : temaPorId(preferenciaTema)) ?? TEMAS[0];
+  // Com fundo próprio no app (Configurações → Aparência: cor ou foto), só os temas EasyAudit claro e escuro: os outros
+  // têm o fundo como parte do desenho. O tema escolhido volta quando o fundo próprio é tirado.
+  const fundoApp = useAparencia().app;
+  const tema = fundoApp && escolhido.id !== 'claro' && escolhido.id !== 'escuro' ? temaPorId(escolhido.modo === 'dark' ? 'escuro' : 'claro') ?? escolhido : escolhido;
   const mode = tema.modo;
   // Atalho (ícone de sol/lua): vai para o tema par (claro ↔ escuro) do tema atual.
   const toggleTheme = useCallback(() => setPreferenciaTema(tema.par), [tema.par, setPreferenciaTema]);
-  const colors = tema.cores;
+  const colors = useMemo<ThemeColors>(() => {
+    if (fundoApp?.tipo !== 'cor') return tema.cores;
+    // Cor sólida: é o fundo de todas as telas; o texto escrito direto sobre o fundo (onBg) acompanha a cor.
+    const escura = ehEscura(fundoApp.cor);
+    return { ...tema.cores, bg: fundoApp.cor, onBg: escura ? '#eef2f8' : '#0f1f3d', onBgMuted: escura ? '#c3cddd' : '#3f4d68' };
+  }, [tema, fundoApp]);
   const value = useMemo(() => ({ mode, colors, toggleTheme, escala, setEscala, preferenciaTema, setPreferenciaTema, tema }), [mode, colors, toggleTheme, escala, setEscala, preferenciaTema, setPreferenciaTema, tema]);
   return createElement(ThemeContext.Provider, { value }, children);
 }

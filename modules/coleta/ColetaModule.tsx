@@ -20,8 +20,8 @@ import { Carregando } from '../../ui/carregando';
 import { useVoltarSemBotao } from '../../ui/voltar';
 import {
   bateBusca, categoriasDe, categoriasDoArquivo, podeSobra, rotuloSemSaldo, normalizar, progressoPorCategoria, type ClasseContagem, type Contagem, concluida, detalheContagem, type LinhaDetalhe, porCategoria, escopo, finalizarRodada, fmtQ, type Inventario, itensDaRodada, motivo, type Produto,
-  percentualContagem, percentualGeral, proximoCodigo, quantidades, rotuloInv, reabrir, relatorio, resultadoCsv, resumoRodada, type Rodada, ROTULO_CLASSE, ROTULO_RODADA,
-  rodadaAtual, situacaoNaRodada, type StatusRodada, uid, alternarPausa, fmtDuracao, inicioContagem, pausaAberta, tempoPausado, consolidar, type ResumoInventario,
+  percentualContagem, percentualGeral, proximoCodigo, quantidades, rotuloInv, podeReabrirRodada, reabrirRodada, relatorio, resultadoCsv, resumoRodada, type Rodada, ROTULO_CLASSE, ROTULO_RODADA,
+  rodadaAtual, situacaoNaRodada, type StatusRodada, textoReaberturas, uid, ultimaRodadaComItens, alternarPausa, fmtDuracao, inicioContagem, pausaAberta, tempoPausado, type ResumoInventario, resumoDoInventario,
 } from './model';
 import {
   apagarCopiaLocal, associarEan, basesCol, escolherClasse, useClassesEscolhidas, carregarErp, limparCopiasAntigas, salvarNoServidor, coletasDe, contagensCol, enviarResultadoErp, escolherArquivoErp, gravarBarras, idDispositivo, indiceLeitura, itensDoCodigo, inventariosCol, registrarLeitura, statusErp, useColeta, useColetas, useProdutos,
@@ -499,13 +499,15 @@ function useAgora(ligado: boolean, passo = 30000) {
 }
 /** Até quando contam as pausas: agora, ou o encerramento do inventário. */
 const fimDasPausas = (inv: Inventario, agora: number) => (inv.status === 'encerrado' && inv.encerrado_em ? Date.parse(inv.encerrado_em) : agora);
-/** "Início 20/11/2026 08:32 (horário de impressão do PDF de saldos) · pausada 25 min em 2 pausas". */
+/** "Início 20/11/2026 08:32 (horário de impressão do PDF de saldos) · pausada 25 min em 2 pausas · 1ª reaberta por Ana em 04/12 10:32". */
 function textoTempo(ct: Contagem, inv: Inventario, agora: number, curto = false) {
   const n = ct.pausas?.length ?? 0;
   const origem = curto ? '' : inv.saldo_em ? ' (horário de impressão do PDF de saldos)' : ' (carga do arquivo de saldos)';
   const partes = [`Início ${dataHora(inicioContagem(inv))}${origem}`];
   if (n) partes.push(`pausada ${fmtDuracao(tempoPausado(ct, fimDasPausas(inv, agora)))}${n > 1 ? ` em ${n} pausas` : ''}`);
   else if (!curto) partes.push('sem pausas');
+  const reab = textoReaberturas(ct);
+  if (reab) partes.push(reab);
   return partes.join(' · ');
 }
 
@@ -649,11 +651,13 @@ function EditarInventario({ inv, dados, nav }: { inv: Inventario; dados: Dados; 
 function InventarioTela({ inv, dados, nav }: { inv: Inventario; dados: Dados; nav: Nav }) {
   const c = useCores();
   const { isAdmin } = useAuth();
+  const usuario = useUsuarioLogado();
   /** Alguma contagem cega ainda em andamento (quem não é administrador não vê o relatório do inventário até terminar). */
   const cegaAberta = !isAdmin && dados.contagens.some(x => x.inventario_id === inv.id && x.cega && !concluida(x));
+  // Contagem concluída: volta na última rodada que teve itens. Uma rodada específica reabre pelo menu ⋮ da contagem.
   const reabrirContagem = (ct: Contagem, itens: Produto[], q: ReturnType<typeof quantidades>) => {
     if (ct.cega) { notify('Contagem cega não reabre', 'Depois de ver as sobras e as faltas, a contagem cega não pode ser reaberta. Se precisar contar de novo, abra uma nova contagem cega.'); return; }
-    contagensCol.put({ ...ct, rodadas: reabrir(ct, itens, q) });
+    contagensCol.put(reabrirRodada(ct, ultimaRodadaComItens(itens, q), usuario));
   };
   const { produtos, erro } = useProdutos(inv);
   const col = useColetas(inv.id);
@@ -681,13 +685,8 @@ function InventarioTela({ inv, dados, nav }: { inv: Inventario; dados: Dados; na
     const abertas = contagens.filter(x => !concluida(x)).length;
     confirmAction('Finalizar inventário?', `${abertas ? `${abertas} contagem(ns) ainda não foram finalizadas; os itens entram com a última quantidade coletada. ` : ''}O inventário é encerrado, as coletas são salvas no servidor e a cópia do arquivo carregado (PDF de saldos) é apagada deste aparelho. O relatório fica disponível aqui e no painel web.`, 'Finalizar', () => {
       void (async () => {
-        // Resumo para o Mapa de Risco (critério Produtos): eficiência e faltas/sobras a custo.
-        let resumo: ResumoInventario | null = null;
-        if (produtos) {
-          const rel = relatorio(produtos, contagens, col.list);
-          const tot = consolidar('Total', rel.linhas);
-          resumo = { itens: tot.itens, divergentes: rel.divergentes, eficiencia: tot.eficiencia, acuracia: tot.acuracia, faltas_rs: rel.temCusto ? rel.custo.faltas : null, sobras_rs: rel.temCusto ? rel.custo.sobras : null, resultado_rs: rel.temCusto ? rel.custo.resultado : null };
-        }
+        // Resumo para o Mapa de Risco (critério Produtos) e o módulo Inventários (quantidades, R$ e categorias).
+        const resumo: ResumoInventario | null = produtos ? resumoDoInventario(produtos, contagens, col.list) : null;
         inventariosCol.put({ ...inv, status: 'encerrado', encerrado_em: new Date().toISOString(), resumo });
         const pendentes = await salvarNoServidor(inv.id);
         await apagarCopiaLocal(inv.id);
@@ -1056,6 +1055,15 @@ function ContagemTela({ c: ct, inv, dados, tela: telaPedida, nav }: { c: Contage
     confirmAction('Pausar a contagem?', 'Nenhum aparelho recebe leituras desta contagem até ela ser retomada. O que já foi coletado continua valendo. O tempo pausado aparece na contagem e no relatório.', 'Pausar', () => contagensCol.put(alternarPausa(ct, usuario)));
   };
   const excluir = () => { setMenu(false); excluirContagem(ct, nav.voltar); };
+  // Reabrir uma rodada finalizada: ela volta a receber leituras; as seguintes voltam a aguardar (o coletado nelas fica).
+  const reabrirUmaRodada = (x: Rodada) => {
+    setMenu(false);
+    const seguintes = x === 3 ? '' : x === 2 ? ' A 3ª volta a aguardar.' : ' A 2ª e a 3ª voltam a aguardar.';
+    confirmAction(`Reabrir a ${x}ª contagem?`, `Ela volta a receber leituras.${seguintes} O que já foi coletado continua guardado; ao finalizar de novo, os itens que seguem para a próxima são recalculados. Fica registrado que você reabriu.`, 'Reabrir', () => {
+      contagensCol.put(reabrirRodada(ct, x, usuario));
+      mudar({ rodada: x });
+    });
+  };
 
   const rodadas = (
     <Segmentos opcoes={ct.rodadas.map((s, i) => ({ id: String(i + 1) as '1' | '2' | '3', titulo: `Contagem ${i + 1}`, sub: ROTULO_RODADA[s] }))} valor={String(r) as '1' | '2' | '3'} onChange={v => mudar({ rodada: Number(v) as Rodada })} />
@@ -1192,8 +1200,11 @@ function ContagemTela({ c: ct, inv, dados, tela: telaPedida, nav }: { c: Contage
           <Botao titulo="Editar contagem (nome e categorias)" tipo="s" icone={PencilSimpleIcon} onPress={() => { setMenu(false); nav.ir({ n: 'nova', inv: inv.id, editar: ct.id }); }} />
           <Botao titulo={ct.pausada ? 'Retomar contagem' : 'Pausar contagem'} tipo="s" icone={ct.pausada ? PlayIcon : PauseIcon} onPress={pausar} />
           {verSaldo ? <Botao titulo="Ver relatório desta contagem" tipo="s" icone={FileCsvIcon} onPress={() => { setMenu(false); nav.ir({ n: 'relatorio', inv: inv.id, contagem: ct.id }); }} /> : null}
+          {([1, 2, 3] as Rodada[]).filter(x => podeReabrirRodada(ct, x, itens, q)).map(x => (
+            <Botao key={x} titulo={`Reabrir a ${x}ª contagem`} tipo="s" icone={ResetIcon} onPress={() => reabrirUmaRodada(x)} />
+          ))}
           <Botao titulo="Excluir contagem" tipo="s" icone={TrashIcon} onPress={excluir} />
-          <Text style={[k.cap, { color: c.textMuted }]}>Pausada, a contagem não recebe leituras até ser retomada. Ao editar, dá para incluir ou tirar categorias no meio da contagem: o que já foi coletado continua valendo.</Text>
+          <Text style={[k.cap, { color: c.textMuted }]}>Pausada, a contagem não recebe leituras até ser retomada. Ao editar, dá para incluir ou tirar categorias no meio da contagem: o que já foi coletado continua valendo.{ct.cega && concluida(ct) ? ' Contagem cega concluída não reabre: quem contou já viu os saldos.' : ''}</Text>
         </Sheet>
       ) : null}
     </View>
@@ -1814,7 +1825,7 @@ function Coleta({ ct, r, ativa, produtos, itens, lista, q, sel, setSel, rodadas,
       {rodadas}
       {ct.pausada
         ? <EmptyState icon={PauseIcon} title="Contagem pausada" text="Toque em Retomar (aqui ou no botão ▶ do topo) para voltar a coletar." action={{ label: 'Retomar contagem', onPress: () => contagensCol.put(alternarPausa(ct)) }} />
-        : <EmptyState icon={BarcodeIcon} title={`Contagem ${r} ${ROTULO_RODADA[ct.rodadas[r - 1]].toLowerCase()}`} text="Só a contagem em andamento recebe leituras. Para corrigir uma finalizada, reabra a contagem na tela do inventário." />}
+        : <EmptyState icon={BarcodeIcon} title={`Contagem ${r} ${ROTULO_RODADA[ct.rodadas[r - 1]].toLowerCase()}`} text="Só a contagem em andamento recebe leituras. Para corrigir uma finalizada, reabra-a no menu ⋮ desta contagem (Reabrir a 1ª, 2ª ou 3ª contagem)." />}
     </ScrollView>
   );
 

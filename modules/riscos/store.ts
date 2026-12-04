@@ -137,7 +137,9 @@ export async function apagarEvidencia(ev: Evidencia | null | undefined) {
 }
 
 /* ---------- Importação do backup do HTML antigo (botão "Backup" do Mapa de Risco) ----------
-   Unidades são associadas pelo nome; notas do "Histórico de Auditorias" pelo número da filial.
+   Unidades são associadas pelo nome ou, quando o nome traz o número da filial, à unidade da filial do cadastro
+   ("2 Pista (Santa Cruz)" e "2 Loja (Santa Cruz)" → a filial 2, juntas, como no mapa desde dez/2026); notas do
+   "Histórico de Auditorias" pelo número da filial.
    Evidências gravadas dentro do navegador não são importadas (ficam citadas na observação). */
 type Velho = Record<string, unknown>;
 const brIso = (v: unknown) => { const m = String(v ?? '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : /^\d{4}-\d{2}-\d{2}$/.test(String(v ?? '')) ? String(v) : null; };
@@ -151,24 +153,43 @@ export async function lerArquivoJson(): Promise<unknown | null> {
   return JSON.parse(texto);
 }
 
-export function importarBackup(dados: unknown, anoNotas: number) {
+export function importarBackup(dados: unknown, anoNotas: number, filiais: Filial[]) {
   const d = (dados ?? {}) as { mapa?: Velho[]; auditoria?: Velho[]; pontuacoesPrograma?: Velho[]; produtividade?: Velho[]; planejamento?: Velho[] };
   const r = { unidades: 0, novas: 0, notas: 0, pontuacoes: 0, atividades: 0, visitas: 0 };
   const porNome = new Map(unidadesCol.list().map(u => [u.nome.trim().toLowerCase(), u]));
-  const resolver = (nome: unknown) => porNome.get(String(nome ?? '').trim().toLowerCase());
+  /** Unidades já tratadas nesta importação (duas áreas da mesma filial caem na mesma unidade). */
+  const desta = new Map<string, Unidade>();
+  /** Nome do backup → unidade da filial pelo número do nome (Pista e Loja juntas). */
+  const daFilial = (nome: string): Unidade | undefined => {
+    const f = filialPorNumero(filiais, numeroDe(nome));
+    if (!f) return undefined;
+    const id = idUnidadeDaFilial(f.id);
+    return desta.get(id) ?? unidadesCol.get(id) ?? unidadeDaFilial(f);
+  };
+  const resolver = (nome: unknown) => {
+    const n = String(nome ?? '').trim();
+    const u = porNome.get(n.toLowerCase()) ?? daFilial(n);
+    return u ? desta.get(u.id) ?? u : undefined;
+  };
 
   const novasUnidades: Unidade[] = [];
   (d.mapa ?? []).forEach(m => {
     const nome = String(m.u ?? '').trim();
     if (!nome) return;
     const atual = resolver(nome);
+    const ja = atual ? desta.get(atual.id) : undefined;
+    // Segunda área da mesma filial: fica o maior de cada critério (o pior risco) e a revisão mais recente.
     const crit = { p: n5(m.p), c: n5(m.c), cx: n5(m.cx), pe: n5(m.pe), h: n5(m.h) };
-    const ur = brIso(m.ur);
+    if (ja) CRITS.forEach(k => { crit[k] = Math.max(crit[k], ja[k]); });
+    const lida = brIso(m.ur);
+    const ur = ja?.ultima_revisao && (!lida || ja.ultima_revisao > lida) ? ja.ultima_revisao : lida;
     const u: Unidade = { ...(atual ?? { id: uid('rmu'), nome, filial_id: null, notas: {} }), ...crit, ultima_revisao: ur, proxima_visita: calcProxima(ur, risco(crit.p, crit.c, crit.cx, crit.pe, crit.h).cl) ?? brIso(m.pv) } as Unidade;
-    if (!atual) r.novas++;
-    r.unidades++;
+    if (!atual || (!ja && !unidadesCol.get(atual.id))) r.novas++;
+    if (!ja) r.unidades++;
     porNome.set(nome.toLowerCase(), u);
-    novasUnidades.push(u);
+    desta.set(u.id, u);
+    const i = novasUnidades.findIndex(x => x.id === u.id);
+    if (i >= 0) novasUnidades[i] = u; else novasUnidades.push(u);
   });
 
   // Notas mensais: linha "Filial N" vale para todas as unidades com o número N.
@@ -189,16 +210,25 @@ export function importarBackup(dados: unknown, anoNotas: number) {
   comNotas.forEach((u, id) => finais.set(id, { ...(finais.get(id) ?? u), notas: u.notas }));
   if (finais.size) unidadesCol.putMany([...finais.values()]);
 
-  const pts: Pontuacao[] = [];
+  const pts = new Map<string, Pontuacao & { n: number }>();
   (d.pontuacoesPrograma ?? []).forEach(x => {
     const u = resolver(x.unit); const periodo = String(x.period ?? '');
     if (!u || !/^\d{4}-\d{2}$/.test(periodo)) return;
     const nota = x.nota !== undefined ? Number(x.nota) : Number(x.audit) / 10;
     const crit = { p: n5(x.p) || u.p || 1, c: n5(x.c) || u.c || 1, cx: n5(x.cx) || u.cx || 1, pe: n5(x.pe) || u.pe || 1, h: n5(x.h) || u.h || 1 };
     if (!Number.isFinite(nota)) return;
-    pts.push({ id: `${u.id}:${periodo}`, unidade_id: u.id, periodo, nota: Math.max(0, Math.min(10, nota)), ...crit, planos: Math.max(0, Math.min(100, Number(x.plans ?? x.action ?? 100) || 0)), obs: String(x.note ?? '') });
+    const nova = { id: `${u.id}:${periodo}`, unidade_id: u.id, periodo, nota: Math.max(0, Math.min(10, nota)), ...crit, planos: Math.max(0, Math.min(100, Number(x.plans ?? x.action ?? 100) || 0)), obs: String(x.note ?? ''), n: 1 };
+    // Duas áreas da mesma filial no mesmo mês: uma pontuação só (nota e planos: média; critérios: o maior).
+    const ja = pts.get(nova.id);
+    if (!ja) { pts.set(nova.id, nova); return; }
+    const n = ja.n + 1;
+    pts.set(nova.id, {
+      ...ja, n, nota: (ja.nota * ja.n + nova.nota) / n, planos: (ja.planos * ja.n + nova.planos) / n,
+      p: Math.max(ja.p, nova.p), c: Math.max(ja.c, nova.c), cx: Math.max(ja.cx, nova.cx), pe: Math.max(ja.pe, nova.pe), h: Math.max(ja.h, nova.h),
+      obs: [ja.obs, nova.obs].filter(Boolean).join(' | '),
+    });
   });
-  if (pts.length) { pontuacoesCol.putMany(pts); r.pontuacoes = pts.length; }
+  if (pts.size) { pontuacoesCol.putMany([...pts.values()].map(({ n: _n, ...p }) => p)); r.pontuacoes = pts.size; }
 
   const ativ: Atividade[] = [];
   (d.produtividade ?? []).forEach(x => {

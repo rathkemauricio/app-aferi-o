@@ -15,6 +15,15 @@ import { ArrowLeftIcon, CheckIcon, MinusIcon, PlusIcon, ResetIcon } from '../../
 import { Button, Card, ChoiceChips, confirmAction, IconButton, notify, SectionHeader, Sheet } from '../../ui/kit';
 import { createTypography, ESCALAS, pageMaxWidth, radius, space, type Tema, TEMAS, ThemeContext } from '../../ui/theme';
 import { BotaoVoltar } from '../../ui/voltar';
+import { ehEscura, escolherImagemDeFundo, type Fundo, guardarImagem, setFundoApp, setFundoCard, useAparencia, useImagem } from '../../lib/aparencia';
+import { type AppModule, MODULES } from '../../modules/registry';
+import { ArteCard, FUNDO_ARTE } from '../../ui/arteCard';
+import { ImagemDoCard } from '../../ui/fundoTela';
+
+/** Cores para o fundo do app (claras e escuras) e para os cards (escuras, médias e algumas claras). */
+const CORES_APP = ['#f4f3ef', '#eef2f8', '#e6eefb', '#f8efe4', '#f1ecf7', '#e9eeea', '#0b1220', '#111827', '#14213d', '#1b2333', '#1f2a37', '#22252b'];
+const CORES_CARD = ['#0a0e15', '#0f172a', '#14274a', '#1e3a5f', '#2563eb', '#0e7490', '#334155', '#7c2d12', '#b45309', '#9f1239', '#4c1d95', '#e6eefb'];
+const ROTULO_FUNDO = (f: Fundo | null | undefined, padrao: string) => (!f ? padrao : f.tipo === 'cor' ? 'Cor sólida' : 'Imagem');
 
 const LIMITES: [number, string][] = [[0, 'Nunca'], [50, 'Acima de 50'], [100, 'Acima de 100'], [500, 'Acima de 500']];
 const TIPOS: ['completo' | 'parcial', string][] = [['completo', 'Completo'], ['parcial', 'Parcial']];
@@ -24,7 +33,20 @@ const MODOS_SEM_LEITOR: ['lista' | 'camera' | 'digitar', string][] = [['lista', 
 /** Configurações personalizadas deste aparelho (celular ou navegador): aparência, coleta, inventário e atualizações. */
 export default function ConfiguracoesScreen() {
   const router = useRouter();
-  const { colors, preferenciaTema, setPreferenciaTema, escala, setEscala } = useContext(ThemeContext);
+  const { colors, preferenciaTema, setPreferenciaTema, escala, setEscala, tema: temaAtual } = useContext(ThemeContext);
+  const visual = useAparencia();
+  const fotoApp = useImagem(visual.app?.tipo === 'imagem' ? visual.app.imagem : null);
+  const [cardAberto, setCardAberto] = useState<AppModule | null>(null);
+  const { podeAcessar } = useAuth();
+  const modulosVisiveis = MODULES.filter(m => podeAcessar(m.id));
+  // Com fundo próprio no app, só os temas EasyAudit claro e escuro (os outros têm o fundo como parte do desenho).
+  const temasVisiveis = visual.app ? TEMAS.filter(tm => tm.id === 'claro' || tm.id === 'escuro') : TEMAS;
+  const escolherFotoApp = async () => {
+    try {
+      const url = await escolherImagemDeFundo(1400);
+      if (url) setFundoApp({ tipo: 'imagem', imagem: await guardarImagem(url) });
+    } catch (e) { notify('Foto não usada', e instanceof Error ? e.message : 'Tente outra imagem.'); }
+  };
   const t = useMemo(() => createTypography(colors), [colors]);
   const pref = usePreferencias();
   const { filiais } = useFiliais();
@@ -52,7 +74,8 @@ export default function ConfiguracoesScreen() {
 
   /** Miniatura do tema: fundo, cartão sólido, botão e destaque nas cores dele. */
   const amostra = (tm: Tema) => {
-    const on = preferenciaTema === tm.id;
+    // Com fundo próprio, um tema colorido salvo vale como o claro ou o escuro: marca o que está valendo.
+    const on = preferenciaTema === tm.id || (!!visual.app && preferenciaTema !== 'auto' && !temasVisiveis.some(x => x.id === preferenciaTema) && temaAtual.id === tm.id);
     const k = tm.cores;
     return (
       <Pressable key={tm.id} accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={`Tema ${tm.nome}`} onPress={() => setPreferenciaTema(tm.id)}
@@ -140,14 +163,49 @@ export default function ConfiguracoesScreen() {
           {linha('Tema', preferenciaTema === 'auto' ? 'Automático: EasyAudit claro ou escuro, conforme o aparelho' : 'Toque numa aparência para usar. O sol/lua do topo troca entre a versão clara e a escura.', null)}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
             {amostraAuto}
-            {TEMAS.map(tm => amostra(tm))}
+            {temasVisiveis.map(tm => amostra(tm))}
           </View>
+          {visual.app ? <Text style={t.caption}>Com fundo próprio no app, só os temas EasyAudit claro e escuro. Tire o fundo próprio para voltar aos outros temas.</Text> : null}
           {linha('Tamanho de fontes e ícones', escala === 1 ? 'Padrão' : `${Math.round(escala * 100)}% do padrão`,
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <IconButton icon={MinusIcon} label="Diminuir fontes e ícones" onPress={() => { if (iEscala > 0) setEscala(ESCALAS[iEscala - 1]); }} />
               <Text style={{ minWidth: 44, textAlign: 'center', fontWeight: '800', color: colors.text, fontVariant: ['tabular-nums'] }}>{Math.round(escala * 100)}%</Text>
               <IconButton icon={PlusIcon} label="Aumentar fontes e ícones" onPress={() => { if (iEscala < ESCALAS.length - 1) setEscala(ESCALAS[iEscala + 1]); }} />
             </View>)}
+        </Card>
+
+        <SectionHeader title="Fundos" />
+        <Card>
+          {linha('Fundo do app', !visual.app ? 'Cor do tema.' : visual.app.tipo === 'cor' ? 'Cor sólida em todas as telas.' : 'Foto atrás dos cards da tela inicial, com um véu na cor do tema.', null)}
+          {escolha<'tema' | 'cor' | 'foto'>([['tema', 'Tema'], ['cor', 'Cor'], ['foto', 'Foto']], !visual.app ? 'tema' : visual.app.tipo === 'cor' ? 'cor' : 'foto', v => {
+            if (v === 'tema') setFundoApp(null);
+            else if (v === 'cor') { if (visual.app?.tipo !== 'cor') setFundoApp({ tipo: 'cor', cor: CORES_APP[1] }); }
+            else void escolherFotoApp();
+          })}
+          {visual.app?.tipo === 'cor' ? <Amostras cores={CORES_APP} valor={visual.app.cor} onEscolher={cor => setFundoApp({ tipo: 'cor', cor })} /> : null}
+          {visual.app?.tipo === 'imagem' ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+              <View style={{ width: 96, height: 60, borderRadius: radius.control, overflow: 'hidden', borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceMuted }}>
+                {fotoApp ? <Image source={{ uri: fotoApp }} style={{ width: '100%', height: '100%' }} resizeMode="cover" /> : null}
+              </View>
+              <Button title="Trocar foto" size="sm" variant="secondary" onPress={() => void escolherFotoApp()} />
+            </View>
+          ) : null}
+          <Text style={t.caption}>Vale só para {celular ? 'este celular' : 'este navegador'}. Com fundo próprio, os temas ficam só no claro e no escuro.</Text>
+        </Card>
+        <Card>
+          {linha('Cards dos módulos', 'Cada card pode ter a arte padrão, uma cor sólida ou uma imagem. Toque num módulo para mudar.', null)}
+          {modulosVisiveis.map(m => (
+            <Pressable key={m.id} accessibilityRole="button" accessibilityLabel={`Fundo do card ${m.name}`} onPress={() => setCardAberto(m)}
+              style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 6 }, pressed && { opacity: 0.75 }]}>
+              <MiniCard modulo={m} fundo={visual.cards[m.id]} />
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={t.bodyStrong} numberOfLines={1}>{m.name}</Text>
+                <Text style={t.caption}>{ROTULO_FUNDO(visual.cards[m.id], 'Arte padrão')}</Text>
+              </View>
+              <Text style={{ color: colors.accentText, fontWeight: '700' }}>Alterar</Text>
+            </Pressable>
+          ))}
         </Card>
 
         <SectionHeader title="Contagens" />
@@ -201,6 +259,7 @@ export default function ConfiguracoesScreen() {
         <Text style={[t.caption, { textAlign: 'center' }]}>Padrão: coleta simples, sons ligados, teclado desligado, confirmar acima de {PADRAO.confirmarAcima}, tipo completo.</Text>
       </ScrollView>
 
+      {cardAberto ? <FundoDoCard modulo={cardAberto} fundo={visual.cards[cardAberto.id]} onClose={() => setCardAberto(null)} /> : null}
       {escolherFilial && (
         <Sheet title="Filial padrão" onClose={() => setEscolherFilial(false)}>
           {filiais.map(f => (
@@ -209,5 +268,66 @@ export default function ConfiguracoesScreen() {
         </Sheet>
       )}
     </SafeAreaView>
+  );
+}
+
+/** Bolinhas de cor para escolher o fundo. */
+function Amostras({ cores, valor, onEscolher }: { cores: string[]; valor: string; onEscolher: (cor: string) => void }) {
+  const { colors } = useContext(ThemeContext);
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingVertical: 4 }}>
+      {cores.map(cor => {
+        const on = cor.toLowerCase() === valor.toLowerCase();
+        return (
+          <Pressable key={cor} accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={`Cor ${cor}`} onPress={() => onEscolher(cor)} hitSlop={4}
+            style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: cor, borderWidth: on ? 3 : 1, borderColor: on ? colors.accent : colors.borderStrong, alignItems: 'center', justifyContent: 'center' }}>
+            {on ? <CheckIcon size={14} color={ehEscura(cor) ? '#ffffff' : '#0f1f3d'} weight="bold" /> : null}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Miniatura do card do módulo com o fundo escolhido. */
+function MiniCard({ modulo, fundo, grande = false }: { modulo: AppModule; fundo: Fundo | undefined; grande?: boolean }) {
+  const imagem = useImagem(fundo?.tipo === 'imagem' ? fundo.imagem : null);
+  const Icone = modulo.icon;
+  const claro = fundo?.tipo === 'cor' && !ehEscura(fundo.cor);
+  const w = grande ? 260 : 84, h = grande ? 150 : 52;
+  return (
+    <View style={{ width: w, height: h, borderRadius: grande ? 16 : 10, overflow: 'hidden', backgroundColor: fundo?.tipo === 'cor' ? fundo.cor : FUNDO_ARTE, padding: grande ? 14 : 7, justifyContent: 'space-between' }}>
+      {!fundo ? <ArteCard chave={modulo.id} /> : fundo.tipo === 'imagem' ? <ImagemDoCard uri={imagem} /> : null}
+      <Icone size={grande ? 22 : 14} color={claro ? '#0f1f3d' : '#f3f6fb'} />
+      {grande ? <Text style={{ color: claro ? '#0f1f3d' : '#f3f6fb', fontWeight: '800', fontSize: 16 }}>{modulo.name}</Text> : null}
+    </View>
+  );
+}
+
+/** Escolha do fundo de um card de módulo: arte padrão, cor sólida ou imagem (vale para este aparelho). */
+function FundoDoCard({ modulo, fundo, onClose }: { modulo: AppModule; fundo: Fundo | undefined; onClose: () => void }) {
+  const { colors } = useContext(ThemeContext);
+  const t = useMemo(() => createTypography(colors), [colors]);
+  const [lendo, setLendo] = useState(false);
+  const escolherImagem = async () => {
+    setLendo(true);
+    try {
+      const url = await escolherImagemDeFundo(900);
+      if (url) setFundoCard(modulo.id, { tipo: 'imagem', imagem: await guardarImagem(url) });
+    } catch (e) { notify('Imagem não usada', e instanceof Error ? e.message : 'Tente outra imagem.'); } finally { setLendo(false); }
+  };
+  const tipo = !fundo ? 'padrao' : fundo.tipo === 'cor' ? 'cor' : 'imagem';
+  return (
+    <Sheet title={`Card: ${modulo.name}`} onClose={onClose}>
+      <View style={{ alignItems: 'center' }}><MiniCard modulo={modulo} fundo={fundo} grande /></View>
+      <ChoiceChips value={tipo === 'padrao' ? 'Arte padrão' : tipo === 'cor' ? 'Cor' : 'Imagem'} options={['Arte padrão', 'Cor', 'Imagem']} onChange={v => {
+        if (v === 'Arte padrão') setFundoCard(modulo.id, null);
+        else if (v === 'Cor') { if (fundo?.tipo !== 'cor') setFundoCard(modulo.id, { tipo: 'cor', cor: CORES_CARD[3] }); }
+        else void escolherImagem();
+      }} />
+      {fundo?.tipo === 'cor' ? <Amostras cores={CORES_CARD} valor={fundo.cor} onEscolher={cor => setFundoCard(modulo.id, { tipo: 'cor', cor })} /> : null}
+      {fundo?.tipo === 'imagem' ? <Button title={lendo ? 'Abrindo…' : 'Trocar imagem'} size="sm" variant="secondary" disabled={lendo} onPress={() => void escolherImagem()} /> : null}
+      <Text style={t.caption}>A arte padrão é o fundo escuro com blocos e rastros de luz, diferente em cada módulo. Imagens ficam com um degradê escuro embaixo para o nome continuar legível.</Text>
+    </Sheet>
   );
 }

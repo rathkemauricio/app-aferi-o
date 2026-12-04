@@ -7,7 +7,7 @@ import type { Filial } from '../../lib/data';
 import { shareText } from '../../lib/share';
 import { useUsuarioLogado } from '../../lib/auth';
 import { isSupabaseConfigured } from '../../lib/supabase';
-import { dataBR, fmtMoeda, fmtNum, hojeISO, isoValida, rotuloFilial, uid } from '../../lib/util';
+import { dataBR, fmtMoeda, fmtNum, hojeISO, imprimirHtml, isoValida, rotuloFilial, uid } from '../../lib/util';
 import {
   ArchiveIcon, ArrowLeftIcon, CalendarBlankIcon, CheckIcon, CloudCheckIcon, CloudSlashIcon, DeviceMobileIcon, FileCsvIcon, MagnifyingGlassIcon, PlusIcon,
   ResetIcon, StorefrontIcon, TrashIcon,
@@ -16,7 +16,9 @@ import { Button, Card, ChoiceChips, confirmAction, EmptyState, Field, IconButton
 import { createTypography, pageMaxWidth, radius, space, ThemeContext, type ThemeColors } from '../../ui/theme';
 import { Carregando } from '../../ui/carregando';
 import { BotaoVoltar } from '../../ui/voltar';
-import { type Categoria, type Inventario, inventariosCol, num, type Unidade, useCategorias, useInventarios } from './store';
+import { htmlDoInventario } from '../coleta/impressao';
+import { carregarProdutos, coletasDe, contagensCol, inventariosCol as coletaInvCol } from '../coleta/store';
+import { type Categoria, type Inventario, inventariosCol, num, sincronizarInventarios, type Unidade, useCategorias, useInventarios } from './store';
 
 const SESSAO = 'nevoeiro.inventarios.sessao.v1';
 const ORDENS = ['Mais recente', 'Mais antiga', 'Maior falta R$', 'Menor falta R$'] as const;
@@ -27,19 +29,19 @@ export default function InventariosModule() {
   const { colors } = useContext(ThemeContext);
   const t = useMemo(() => createTypography(colors), [colors]);
   const s = useMemo(() => estilos(colors), [colors]);
-  const { unidades, todos, filiais, loaded, status } = useInventarios();
+  const { unidades, todos, daContagem, filiais, loaded, status } = useInventarios();
   const [sessao, setSessao] = useState<{ unidade: string | null; inv: string | null }>({ unidade: null, inv: null });
   const [pronta, setPronta] = useState(false);
 
   // Reabre onde o usuário estava.
   useEffect(() => {
     void AsyncStorage.getItem(SESSAO).then(v => { if (v) setSessao(JSON.parse(v)); }).catch(() => undefined).finally(() => setPronta(true));
-    void inventariosCol.sync();
+    void sincronizarInventarios();
   }, []);
   useEffect(() => { if (pronta) void AsyncStorage.setItem(SESSAO, JSON.stringify(sessao)).catch(() => undefined); }, [sessao, pronta]);
 
   const unidade = sessao.unidade ? unidades.find(u => u.chave === sessao.unidade) ?? null : null;
-  const inv = sessao.inv ? todos.find(i => i.id === sessao.inv) ?? null : null;
+  const inv = sessao.inv ? todos.find(i => i.id === sessao.inv) ?? daContagem.find(i => i.id === sessao.inv) ?? null : null;
   const voltar = () => { if (router.canGoBack()) router.back(); else router.replace('/'); };
   const syncPill = !isSupabaseConfigured
     ? <StatusPill icon={DeviceMobileIcon} label="Neste aparelho" />
@@ -57,7 +59,9 @@ export default function InventariosModule() {
         {syncPill}
       </View>
       {!loaded || !pronta ? <Carregando texto="Carregando os inventários…" />
-        : inv && unidade ? <DetalheInventario key={inv.id} inv={inv} unidade={unidade} onVoltar={() => setSessao({ unidade: unidade.chave, inv: null })} />
+        : inv && unidade ? (inv.origem === 'contagem'
+          ? <DetalheContagem key={inv.id} inv={inv} unidade={unidade} onVoltar={() => setSessao({ unidade: unidade.chave, inv: null })} />
+          : <DetalheInventario key={inv.id} inv={inv} unidade={unidade} onVoltar={() => setSessao({ unidade: unidade.chave, inv: null })} />)
         : unidade ? <ListaInventarios unidade={unidade} filiais={filiais} todos={todos} onVoltar={() => setSessao({ unidade: null, inv: null })} onAbrir={id => setSessao({ unidade: unidade.chave, inv: id })} />
         : <ListaUnidades unidades={unidades} filiais={filiais} todos={todos} onAbrir={chave => setSessao({ unidade: chave, inv: null })} />}
     </SafeAreaView>
@@ -76,6 +80,8 @@ function Metrica({ label, valor, tom }: { label: string; valor: string; tom?: 'b
   );
 }
 const tomDe = (v: number) => (v < 0 ? 'ruim' : v > 0 ? 'bom' : undefined);
+/** Quantidade da linha ("—" no inventário da Contagem encerrado antes de o resumo guardar as quantidades). */
+const qtd = (r: Inventario, v: number) => (r.sem_quantidades ? '—' : fmtNum(v));
 
 /* =====================================================================
    Unidades
@@ -220,16 +226,21 @@ function ListaInventarios({ unidade, filiais, todos, onVoltar, onAbrir }: { unid
               <View style={s.row}>
                 <View style={s.flex}>
                   <Text style={t.bodyStrong} numberOfLines={1}>{r.descricao || `Inventário ${r.cau_id}`}</Text>
-                  <Text style={t.caption} numberOfLines={1}>{r.agendamento || '—'} · ID {r.cau_id}{r.tin_id ? ` · tipo ${r.tin_id}` : ''}{r.origem === 'manual' ? ` · lançado no app${r.criado_por_nome ? ` por ${r.criado_por_nome}` : ''}` : ''}</Text>
+                  <Text style={t.caption} numberOfLines={1}>
+                    {r.origem === 'contagem'
+                      ? `${r.agendamento || '—'} · feito em Contagens${r.criado_por_nome ? ` · aberto por ${r.criado_por_nome}` : ''}`
+                      : `${r.agendamento || '—'} · ID ${r.cau_id}${r.tin_id ? ` · tipo ${r.tin_id}` : ''}${r.origem === 'manual' ? ` · lançado no app${r.criado_por_nome ? ` por ${r.criado_por_nome}` : ''}` : ''}`}
+                  </Text>
                 </View>
-                <AtivoBotao ativo={r.ativo} onPress={() => inventariosCol.put({ ...r, ativo: !r.ativo })} />
+                {/* Os da Contagem entram sempre nas somas (não são linhas desta base: o original fica em Contagens). */}
+                {r.origem === 'contagem' ? <StatusPill label="Contagens" tone="accent" /> : <AtivoBotao ativo={r.ativo} onPress={() => inventariosCol.put({ ...r, ativo: !r.ativo })} />}
               </View>
               <View style={s.metricas}>
-                <Metrica label="Estoque sistema" valor={fmtNum(r.sistema)} />
-                <Metrica label="Contagem" valor={fmtNum(r.contagem)} />
-                <Metrica label="Falta" valor={fmtNum(r.faltas)} />
-                <Metrica label="Sobra" valor={fmtNum(r.sobras)} />
-                <Metrica label="Resultado" valor={fmtNum(r.resultado)} tom={tomDe(num(r.resultado))} />
+                <Metrica label="Estoque sistema" valor={qtd(r, r.sistema)} />
+                <Metrica label="Contagem" valor={qtd(r, r.contagem)} />
+                <Metrica label="Falta" valor={qtd(r, r.faltas)} />
+                <Metrica label="Sobra" valor={qtd(r, r.sobras)} />
+                <Metrica label="Resultado" valor={qtd(r, r.resultado)} tom={r.sem_quantidades ? undefined : tomDe(num(r.resultado))} />
               </View>
               <View style={s.metricas}>
                 <Metrica label="Falta R$ (custo)" valor={fmtMoeda(r.faltas_rs)} tom={num(r.faltas_rs) ? 'ruim' : undefined} />
@@ -355,6 +366,108 @@ function DetalheInventario({ inv, unidade, onVoltar }: { inv: Inventario; unidad
       />
       {nova && <NovaCategoria inv={inv} onClose={() => setNova(false)} onSalvar={gravar} />}
     </>
+  );
+}
+
+/* =====================================================================
+   Detalhe de um inventário feito no módulo Contagens (só leitura: o original fica lá)
+   ===================================================================== */
+function DetalheContagem({ inv, unidade, onVoltar }: { inv: Inventario; unidade: Unidade; onVoltar: () => void }) {
+  const { colors } = useContext(ThemeContext);
+  const t = useMemo(() => createTypography(colors), [colors]);
+  const s = useMemo(() => estilos(colors), [colors]);
+  const usuario = useUsuarioLogado();
+  const [gerando, setGerando] = useState(false);
+  const cats = inv.categorias_contagem ?? [];
+  /** Faltas em R$ positivas, como no histórico (no resumo da Contagem são negativas). */
+  const falta = (v: number | null) => (v === null ? null : Math.abs(v));
+
+  // O mesmo relatório do módulo Contagens (e da Agenda): baixa os itens e as coletas do servidor.
+  const relatorioPdf = async () => {
+    const original = inv.contagem_id ? coletaInvCol.get(inv.contagem_id) : undefined;
+    if (!original) { notify('Inventário não encontrado', 'Confira a internet e abra de novo.'); return; }
+    setGerando(true);
+    try {
+      const col = coletasDe(original.id);
+      await Promise.all([col.sync().catch(() => undefined), contagensCol.sync().catch(() => undefined)]);
+      const produtos = await carregarProdutos(original);
+      await imprimirHtml(htmlDoInventario({ inv: original, filialNome: unidade.nome, usuario, produtos, contagens: contagensCol.list(), coletas: col.list() }), `Inventário ${original.codigo}`, true);
+    } catch (e) {
+      notify('Não foi possível gerar o relatório', e instanceof Error ? e.message : 'Confira a internet e tente de novo.');
+    } finally { setGerando(false); }
+  };
+  const exportar = () => {
+    if (!cats.length) return;
+    type C = (typeof cats)[number];
+    const cols: [string, (c: C) => unknown][] = [
+      ['Inventário', () => inv.descricao], ['Filial', () => unidade.nome], ['Data', () => inv.agendamento], ['Categoria', c => c.nome],
+      ['Estoque sistema', c => c.sistema], ['Contagem', c => c.contagem], ['Falta', c => c.faltas], ['Sobra', c => c.sobras], ['Resultado', c => c.resultado],
+      ['Falta R$ (custo)', c => falta(c.faltas_rs)], ['Sobra R$ (custo)', c => c.sobras_rs], ['Resultado R$ (custo)', c => c.resultado_rs],
+      ['Falta R$ (venda)', c => falta(c.faltas_venda_rs)], ['Sobra R$ (venda)', c => c.sobras_venda_rs], ['Resultado R$ (venda)', c => c.resultado_venda_rs],
+      ['Acurácia', c => c.acuracia], ['Eficiência', c => c.eficiencia],
+    ];
+    const cel = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csv = [cols.map(c => cel(c[0])).join(';'), ...cats.map(c => cols.map(([, f]) => cel(typeof f(c) === 'number' ? String(f(c)).replace('.', ',') : f(c))).join(';'))].join('\n');
+    void shareText(`inventario_${inv.descricao.split(' ')[0] || 'contagem'}_categorias.csv`, csv, 'text/csv;charset=utf-8');
+  };
+
+  return (
+    <FlatList
+      data={cats}
+      keyExtractor={c => c.nome}
+      contentContainerStyle={s.content}
+      ItemSeparatorComponent={() => <View style={{ height: space.sm }} />}
+      ListHeaderComponent={<View style={s.stack}>
+        <Button title="Inventários" icon={ArrowLeftIcon} variant="ghost" size="sm" style={s.alignStart} onPress={onVoltar} />
+        <View>
+          <Text style={t.title}>{inv.descricao}</Text>
+          <Text style={t.captionBg}>
+            Filial: {unidade.nome}  •  Data: {inv.agendamento || '—'}  •  Feito no módulo Contagens{inv.criado_por_nome ? ` (aberto por ${inv.criado_por_nome})` : ''}
+          </Text>
+        </View>
+        <View style={s.twoCol}>
+          <Button title={gerando ? 'Gerando…' : 'Relatório (PDF)'} icon={FileCsvIcon} variant="secondary" size="sm" style={s.flex} disabled={gerando || !isSupabaseConfigured} onPress={() => void relatorioPdf()} />
+          <Button title="Exportar CSV" icon={FileCsvIcon} size="sm" style={s.flex} disabled={!cats.length} onPress={exportar} />
+        </View>
+        <View style={s.metricas}>
+          <Metrica label="Sobra em valores" valor={fmtMoeda(inv.sobras_rs)} tom="bom" />
+          <Metrica label="Falta em valores" valor={fmtMoeda(inv.faltas_rs)} tom="ruim" />
+          <Metrica label="Sobra de produtos" valor={qtd(inv, inv.sobras)} />
+          <Metrica label="Falta de produtos" valor={qtd(inv, inv.faltas)} />
+          <Metrica label="Resultado" valor={qtd(inv, inv.resultado)} tom={inv.sem_quantidades ? undefined : tomDe(num(inv.resultado))} />
+        </View>
+        <Text style={t.caption}>{cats.length ? `${cats.length} categoria(s), do resultado gravado ao finalizar o inventário em Contagens. Para mudar, reabra o inventário lá.` : ''}</Text>
+      </View>}
+      ListEmptyComponent={<EmptyState icon={ArchiveIcon} title="Resultado por categoria no relatório"
+        text="Este inventário foi encerrado antes de o resumo guardar as categorias. O relatório em PDF traz tudo: categorias, contagens e o detalhamento de faltas e sobras."
+        action={isSupabaseConfigured ? { label: gerando ? 'Gerando…' : 'Relatório (PDF)', icon: FileCsvIcon, onPress: () => void relatorioPdf() } : undefined} />}
+      renderItem={({ item: c }) => (
+        <Card>
+          <Text style={t.bodyStrong}>{c.nome.trim() || 'Sem categoria'}</Text>
+          <View style={s.metricas}>
+            <Metrica label="Estoque sistema" valor={fmtNum(c.sistema)} />
+            <Metrica label="Contagem" valor={fmtNum(c.contagem)} />
+            <Metrica label="Falta" valor={fmtNum(c.faltas)} />
+            <Metrica label="Sobra" valor={fmtNum(c.sobras)} />
+            <Metrica label="Resultado" valor={fmtNum(c.resultado)} tom={tomDe(c.resultado)} />
+          </View>
+          <View style={s.metricas}>
+            <Metrica label="Falta R$ (custo)" valor={c.faltas_rs === null ? '—' : fmtMoeda(falta(c.faltas_rs))} />
+            <Metrica label="Sobra R$ (custo)" valor={c.sobras_rs === null ? '—' : fmtMoeda(c.sobras_rs)} />
+            <Metrica label="Resultado R$" valor={c.resultado_rs === null ? '—' : fmtMoeda(c.resultado_rs)} tom={tomDe(num(c.resultado_rs))} />
+            <Metrica label="Acurácia" valor={c.acuracia === null ? '—' : `${fmtNum(c.acuracia)}%`} />
+            <Metrica label="Eficiência" valor={c.eficiencia === null ? '—' : `${fmtNum(c.eficiencia)}%`} />
+          </View>
+          {c.faltas_venda_rs !== null || c.sobras_venda_rs !== null ? (
+            <View style={s.metricas}>
+              <Metrica label="Falta R$ (venda)" valor={fmtMoeda(falta(c.faltas_venda_rs))} />
+              <Metrica label="Sobra R$ (venda)" valor={fmtMoeda(c.sobras_venda_rs)} />
+              <Metrica label="Resultado R$ (venda)" valor={fmtMoeda(c.resultado_venda_rs)} tom={tomDe(num(c.resultado_venda_rs))} />
+            </View>
+          ) : null}
+        </Card>
+      )}
+    />
   );
 }
 

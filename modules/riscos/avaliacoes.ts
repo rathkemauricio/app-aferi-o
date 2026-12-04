@@ -34,7 +34,9 @@ export function useFontesRisco(filiais: Filial[]) {
     const contagens: ResumoContagem[] = [];
     inv.list.forEach(i => {
       if (i.status !== 'encerrado' || !i.encerrado_em || !i.resumo) return;
-      contagens.push({ filialId: i.filial_id, data: i.encerrado_em.slice(0, 10), eficiencia: i.resumo.eficiencia, faltasRs: i.resumo.faltas_rs, origem: 'contagens' });
+      // Faltas em R$ positivas, como no histórico de inventários (no resumo da Contagem são negativas): somadas com
+      // sinais trocados, uma fonte descontava a outra.
+      contagens.push({ filialId: i.filial_id, data: i.encerrado_em.slice(0, 10), eficiencia: i.resumo.eficiencia, faltasRs: i.resumo.faltas_rs === null ? null : Math.abs(i.resumo.faltas_rs), origem: 'contagens' });
     });
     hist.list.forEach(i => {
       if (!i.ativo || !i.data) return;

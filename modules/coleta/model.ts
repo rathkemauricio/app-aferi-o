@@ -51,18 +51,41 @@ export type Contagem = SyncRow & {
   pausada?: boolean;
   /** Pausas da contagem (a última fica aberta, sem `ate`, enquanto estiver pausada), com quem pausou. */
   pausas?: Pausa[];
+  /** Rodadas reabertas depois de finalizadas: qual, quando e quem reabriu (aparece na contagem e no relatório). */
+  reaberturas?: Reabertura[];
   /**
    * Contagem cega: quem conta (não administrador) não vê o saldo do Petros nem o certo/errado de cada item até a
-   * contagem terminar; aí o Detalhamento mostra sobras e faltas. Concluída, não pode ser reaberta.
+   * contagem terminar; aí o Detalhamento mostra sobras e faltas. Concluída, não pode ser reaberta (enquanto não
+   * termina, qualquer rodada finalizada pode ser reaberta, como nas outras).
    */
   cega?: boolean;
   /** Quem criou a contagem e quando (o banco grava; não muda depois). */
   criado_por_nome?: string | null;
   criado_em?: string | null;
 };
-export type ResumoInventario = { itens: number; divergentes: number; eficiencia: number | null; acuracia: number | null; faltas_rs: number | null; sobras_rs: number | null; resultado_rs: number | null };
+export type ResumoInventario = {
+  itens: number; divergentes: number; eficiencia: number | null; acuracia: number | null;
+  /** R$ a custo (faltas negativas, como no relatório); null sem o preço de custo. */
+  faltas_rs: number | null; sobras_rs: number | null; resultado_rs: number | null;
+  /*
+   * Desde dez/2026 (inventários encerrados antes não têm): quantidades, R$ a venda e o resultado por categoria, para o
+   * módulo Inventários mostrar o inventário junto do histórico da filial.
+   */
+  sistema?: number; contagem?: number; faltas?: number; sobras?: number; resultado?: number;
+  faltas_venda_rs?: number | null; sobras_venda_rs?: number | null; resultado_venda_rs?: number | null;
+  categorias?: ResumoCategoria[];
+};
+/** Resultado de uma categoria no resumo do inventário (R$ com faltas negativas; null sem o preço). */
+export type ResumoCategoria = {
+  nome: string; itens: number; sistema: number; contagem: number; faltas: number; sobras: number; resultado: number;
+  faltas_rs: number | null; sobras_rs: number | null; resultado_rs: number | null;
+  faltas_venda_rs: number | null; sobras_venda_rs: number | null; resultado_venda_rs: number | null;
+  acuracia: number | null; eficiencia: number | null;
+};
 /** Intervalo de pausa: de quando até quando (null = ainda pausada) e quem pausou. */
 export type Pausa = { de: string; ate: string | null; por?: string | null };
+/** Rodada reaberta: qual, quando e quem reabriu. */
+export type Reabertura = { rodada: Rodada; em: string; por?: string | null };
 
 /**
  * Início da contagem: o horário de impressão que vem no PDF de saldos (o momento do estoque congelado);
@@ -265,11 +288,36 @@ export function finalizarRodada(c: Contagem, r: Rodada, itens: Produto[], q: Map
   else for (let i = r; i < 3; i++) rod[i] = 'finalizada';
   return rod;
 }
-/** Reabre a última rodada que teve itens (as seguintes voltam a aguardar). */
-export function reabrir(c: Contagem, itens: Produto[], q: Map<string, Qtds>): StatusRodada[] {
+/** Última rodada que teve itens (a que volta a receber leituras quando a contagem concluída é reaberta). */
+export function ultimaRodadaComItens(itens: Produto[], q: Map<string, Qtds>): Rodada {
   let alvo = 3;
   while (alvo > 1 && !itensDaRodada(alvo as Rodada, itens, q).length) alvo--;
-  return c.rodadas.map((_, i) => (i + 1 < alvo ? 'finalizada' : i + 1 === alvo ? 'andamento' : 'aguardando'));
+  return alvo as Rodada;
+}
+/**
+ * A rodada pode ser reaberta: está finalizada e teve itens (a que fechou vazia não tem o que recontar). A contagem cega
+ * concluída não reabre: quem contou já viu os saldos.
+ */
+export const podeReabrirRodada = (c: Contagem, r: Rodada, itens: Produto[], q: Map<string, Qtds>) =>
+  c.rodadas[r - 1] === 'finalizada' && !(c.cega && concluida(c)) && itensDaRodada(r, itens, q).length > 0;
+/**
+ * Reabre a rodada r (1ª, 2ª ou 3ª): ela volta a receber leituras e as seguintes voltam a aguardar. O que já foi coletado
+ * nelas continua guardado; ao finalizar de novo, os itens que seguem para a próxima são recalculados. Fica registrado
+ * quem reabriu e quando.
+ */
+export function reabrirRodada<T extends Contagem>(c: T, r: Rodada, por?: string | null): T {
+  return {
+    ...c,
+    rodadas: c.rodadas.map((_, i) => (i + 1 < r ? 'finalizada' : i + 1 === r ? 'andamento' : 'aguardando')),
+    reaberturas: [...(c.reaberturas ?? []), { rodada: r, em: new Date().toISOString(), por: por || null }],
+  };
+}
+/** "1ª reaberta por Ana em 04/12 10:32 · 2ª reaberta em 04/12 11:05" (vazio sem reaberturas). */
+export function textoReaberturas(c: Pick<Contagem, 'reaberturas'>) {
+  return (c.reaberturas ?? []).map(x => {
+    const quando = new Date(x.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '');
+    return `${x.rodada}ª reaberta${x.por ? ` por ${x.por}` : ''} em ${quando}`;
+  }).join(' · ');
 }
 
 /* ---------- Progresso e relatório ---------- */
@@ -421,6 +469,28 @@ export function porCategoria(linhas: LinhaValor[]) {
   const m = new Map<string, LinhaValor[]>();
   linhas.forEach(l => { const g = m.get(l.produto.categoria) ?? []; g.push(l); m.set(l.produto.categoria, g); });
   return { total: consolidar('Total', linhas), categorias: [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'pt-BR')).map(([n, g]) => consolidar(n, g)) };
+}
+
+/**
+ * Resumo gravado no inventário ao finalizar: alimenta o Mapa de Risco (eficiência e R$ a custo) e o módulo
+ * Inventários (quantidades, R$ e resultado por categoria), sem precisar baixar o arquivo de saldos de novo.
+ */
+export function resumoDoInventario(produtos: Produto[], contagens: Contagem[], coletas: Coleta[]): ResumoInventario {
+  const rel = relatorio(produtos, contagens, coletas);
+  const { total: tot, categorias } = porCategoria(rel.linhas);
+  const rs = (c: Consolidado, tipo: 'custo' | 'venda', k: keyof Valores) => ((tipo === 'custo' ? c.temCusto : c.temVenda) ? c[tipo][k] : null);
+  return {
+    itens: tot.itens, divergentes: rel.divergentes, eficiencia: tot.eficiencia, acuracia: tot.acuracia,
+    faltas_rs: rel.temCusto ? rel.custo.faltas : null, sobras_rs: rel.temCusto ? rel.custo.sobras : null, resultado_rs: rel.temCusto ? rel.custo.resultado : null,
+    sistema: tot.sistema, contagem: tot.contagem, faltas: tot.faltas, sobras: tot.sobras, resultado: tot.resultado,
+    faltas_venda_rs: rs(tot, 'venda', 'faltas'), sobras_venda_rs: rs(tot, 'venda', 'sobras'), resultado_venda_rs: rs(tot, 'venda', 'resultado'),
+    categorias: categorias.map(c => ({
+      nome: c.nome, itens: c.itens, sistema: c.sistema, contagem: c.contagem, faltas: c.faltas, sobras: c.sobras, resultado: c.resultado,
+      faltas_rs: rs(c, 'custo', 'faltas'), sobras_rs: rs(c, 'custo', 'sobras'), resultado_rs: rs(c, 'custo', 'resultado'),
+      faltas_venda_rs: rs(c, 'venda', 'faltas'), sobras_venda_rs: rs(c, 'venda', 'sobras'), resultado_venda_rs: rs(c, 'venda', 'resultado'),
+      acuracia: c.acuracia, eficiencia: c.eficiencia,
+    })),
+  };
 }
 
 /* ---------- Detalhamento de uma contagem: itens com falta e sobra ---------- */
