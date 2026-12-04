@@ -10,7 +10,10 @@ export function useCatalogoCroqui() {
   const lista = useCombustiveis();
   const bandeiras = useBandeiras(); // atualiza cores e nomes das bandeiras usados no desenho
   registrarCombustiveis(lista);
-  return [lista, bandeiras] as const;
+  // O mesmo valor enquanto combustíveis e bandeiras não mudam: as telas usam o catálogo como dependência de useMemo e
+  // useEffect. Um par novo a cada renderização refazia o desenho do croqui e, no celular, a maquete 3D INTEIRA a cada
+  // aviso de zoom ou toque (o app travava ao abrir o croqui).
+  return useMemo(() => [lista, bandeiras] as const, [lista, bandeiras]);
 }
 
 export type Movimento = { id: string; x: number; y: number };

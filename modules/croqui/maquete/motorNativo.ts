@@ -92,13 +92,18 @@ export function criarMotorNativo(gl: ExpoWebGLRenderingContext, cb: CallbacksNat
   const esf = new THREE.Spherical(encaixe, POLAR_PADRAO, azimuteDa(0));
   const pendente = { theta: 0, phi: 0 };
   let largura = PW, altura = PH, vistaAtual = 0, zoomAtual = 1, ultimoZoom = 1;
+  // Zooms informados à tela no último segundo: o eco deles volta pela tela logo depois (um pedido de verdade, pela
+  // barra de zoom, pode repetir um valor antigo e precisa valer).
+  let informados: { z: number; t: number }[] = [];
+  const informarZoom = (z: number) => { const t = Date.now(); informados = [...informados.filter(i => t - i.t < 1000), { z, t }]; cb.aoZoom(z); };
+  const ehEco = (z: number) => { const t = Date.now(); return informados.some(i => i.z === z && t - i.t < 1000); };
   const limitarRaio = () => { esf.radius = THREE.MathUtils.clamp(esf.radius, encaixe * 0.28, encaixe * 1.7); };
   const posicionar = () => {
     esf.phi = THREE.MathUtils.clamp(esf.phi, POLAR_MIN, POLAR_MAX);
     camera.position.setFromSpherical(esf).add(alvo);
     camera.lookAt(alvo);
     zoomAtual = encaixe / esf.radius;
-    if (Math.abs(zoomAtual - ultimoZoom) > 0.02) { ultimoZoom = zoomAtual; cb.aoZoom(Math.round(zoomAtual * 100) / 100); }
+    if (Math.abs(zoomAtual - ultimoZoom) > 0.02) { ultimoZoom = zoomAtual; informarZoom(Math.round(zoomAtual * 100) / 100); }
   };
 
   type Pose = { r: number; phi: number; theta: number; alvo: THREE.Vector3 };
@@ -113,15 +118,27 @@ export function criarMotorNativo(gl: ExpoWebGLRenderingContext, cb: CallbacksNat
   let maquete: Maquete | null = null;
   let raioXAlvo = 0, raioXAgora = 0, selecionado: string | null = null, sujo = 2, destruido = false, pausado = false;
 
+  // Uma montagem por vez: pedidos que chegam enquanto monta viram um só (o mais recente), em vez de várias cenas
+  // inteiras (texturas, geometria, envio à GPU) sendo montadas ao mesmo tempo.
+  let pedidoMontar: { items: Item[]; bandeira: string } | null = null, montando = false;
   const montar = async (items: Item[], bandeira: string) => {
-    const nova = await montarMaquete(items, { bandeira, reduzir });
-    if (destruido) { nova.descartar(); return; }
-    if (maquete) { cena.remove(maquete.raiz); maquete.descartar(); }
-    maquete = nova;
-    cena.add(nova.raiz);
-    nova.tema(noite);
-    nova.destacar(selecionado && items.some(i => i.id === selecionado) ? selecionado : null);
-    sujo = 2;
+    pedidoMontar = { items, bandeira };
+    if (montando) return;
+    montando = true;
+    try {
+      while (pedidoMontar && !destruido) {
+        const proximo = pedidoMontar;
+        pedidoMontar = null;
+        const nova = await montarMaquete(proximo.items, { bandeira: proximo.bandeira, reduzir });
+        if (destruido) { nova.descartar(); return; }
+        if (maquete) { cena.remove(maquete.raiz); maquete.descartar(); }
+        maquete = nova;
+        cena.add(nova.raiz);
+        nova.tema(noite);
+        nova.destacar(selecionado && proximo.items.some(i => i.id === selecionado) ? selecionado : null);
+        sujo = 2;
+      }
+    } finally { montando = false; }
   };
 
   // ---------- Toque (raycast) ----------
@@ -145,7 +162,11 @@ export function criarMotorNativo(gl: ExpoWebGLRenderingContext, cb: CallbacksNat
   };
 
   // ---------- Laço ----------
-  let pedido = 0, antes = 0, tempo = 0;
+  // Tudo aqui roda no mesmo processamento que atende os toques e botões do app. A animação de fundo (carros,
+  // frentistas, combustível nos tubos) é desenhada a no máximo 30 quadros por segundo; com o dedo na tela, numa
+  // transição ou com algo a redesenhar, cada quadro é desenhado (giro fluido).
+  const INTERVALO_FUNDO = 1000 / 30;
+  let pedido = 0, antes = 0, tempo = 0, ultimoDesenho = 0, dtAcumulado = 0;
   const quadro = (ms: number) => {
     if (destruido || pausado) { pedido = 0; return; }
     pedido = requestAnimationFrame(quadro);
@@ -153,6 +174,7 @@ export function criarMotorNativo(gl: ExpoWebGLRenderingContext, cb: CallbacksNat
     antes = ms;
     const dt = Math.min(0.05, real);
     tempo += dt;
+    dtAcumulado = Math.min(0.1, dtAcumulado + dt);
     let mexeu = false;
     if (voo) {
       voo.t += real;
@@ -172,11 +194,16 @@ export function criarMotorNativo(gl: ExpoWebGLRenderingContext, cb: CallbacksNat
     const rx0 = raioXAgora;
     raioXAgora += (raioXAlvo - raioXAgora) * Math.min(1, dt * (reduzir ? 60 : 7));
     if (Math.abs(raioXAgora - raioXAlvo) < 0.002) raioXAgora = raioXAlvo;
-    const animando = !reduzir || raioXAgora !== rx0;
+    const transicao = raioXAgora !== rx0;
+    const animando = !reduzir || transicao;
     if (!(animando || mexeu || sujo > 0)) return;
+    // Só a animação de fundo: espera completar o intervalo (o tempo pulado entra no próximo quadro desenhado).
+    if (!mexeu && !transicao && sujo === 0 && ms - ultimoDesenho < INTERVALO_FUNDO) return;
+    ultimoDesenho = ms;
     sujo = Math.max(0, sujo - 1);
     posicionar();
-    maquete?.animar(tempo, dt, raioXAgora);
+    maquete?.animar(tempo, dtAcumulado, raioXAgora);
+    dtAcumulado = 0;
     renderer.render(cena, camera);
     gl.endFrameEXP();
   };
@@ -205,6 +232,9 @@ export function criarMotorNativo(gl: ExpoWebGLRenderingContext, cb: CallbacksNat
       voar({ r: esf.radius, phi: esf.phi, theta: az, alvo: alvo.clone() }, 0.8);
     },
     zoom: z => {
+      // Eco de um aviso da própria maquete: a tela devolve o zoom que ela informou (às vezes um quadro depois, já com
+      // outro valor informado). Não é um pedido; senão o voo de entrada mudava de destino e a câmera parava num zoom qualquer.
+      if (ehEco(z)) return;
       if (Math.abs(z - zoomAtual) < 0.03) return;
       const r = encaixe / Math.max(0.6, z);
       if (voo) voo.para.r = r; else esf.radius = r;
@@ -212,7 +242,7 @@ export function criarMotorNativo(gl: ExpoWebGLRenderingContext, cb: CallbacksNat
     },
     vistaPadrao: () => {
       voar({ r: encaixe, phi: POLAR_PADRAO, theta: azimuteDa(vistaAtual), alvo: alvoPadrao.clone() }, 0.9);
-      zoomAtual = 1; ultimoZoom = 1; cb.aoZoom(1);
+      zoomAtual = 1; ultimoZoom = 1; informarZoom(1);
     },
     tema: v => { if (v !== noite) { noite = v; aplicarTema(); } },
     medida: (w, h) => {

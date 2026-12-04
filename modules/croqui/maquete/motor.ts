@@ -182,7 +182,21 @@ export function criarMotor(host: HTMLElement, cb: Callbacks, reduzir: boolean): 
   }
   const aplicarRotulos = () => objetosRotulo.forEach(r => { r.obj.visible = mostrarNomes && (r.subsolo ? raioXAgora > 0.5 : raioXAgora < 0.5); });
 
+  // Uma montagem por vez: pedidos que chegam enquanto monta viram um só (o mais recente).
+  let pedidoMontar: { items: Item[]; bandeira: string } | null = null, montando = false;
   const montar = async (items: Item[], bandeira: string) => {
+    pedidoMontar = { items, bandeira };
+    if (montando) return;
+    montando = true;
+    try {
+      while (pedidoMontar && !destruido) {
+        const proximo = pedidoMontar;
+        pedidoMontar = null;
+        await montarUma(proximo.items, proximo.bandeira);
+      }
+    } finally { montando = false; }
+  };
+  const montarUma = async (items: Item[], bandeira: string) => {
     const nova = await montarMaquete(items, { bandeira, reduzir });
     if (destruido) { nova.descartar(); return; }
     if (maquete) { cena.remove(maquete.raiz); maquete.descartar(); }
@@ -251,12 +265,17 @@ export function criarMotor(host: HTMLElement, cb: Callbacks, reduzir: boolean): 
   host.addEventListener('wheel', aoRolar, { capture: true });
 
   let ultimoZoom = 1;
+  // Zooms informados à tela no último segundo: o eco deles volta pela tela logo depois (um pedido de verdade, pela
+  // barra de zoom, pode repetir um valor antigo e precisa valer).
+  let informados: { z: number; t: number }[] = [];
+  const informarZoom = (z: number) => { const t = Date.now(); informados = [...informados.filter(i => t - i.t < 1000), { z, t }]; cb.aoZoom(z); };
+  const ehEco = (z: number) => { const t = Date.now(); return informados.some(i => i.z === z && t - i.t < 1000); };
   controles.addEventListener('start', () => cb.aoArrastar(true));
   controles.addEventListener('end', () => cb.aoArrastar(false));
   controles.addEventListener('change', () => {
     sujo = 2;
     zoomAtual = encaixe / camera.position.distanceTo(controles.target);
-    if (Math.abs(zoomAtual - ultimoZoom) > 0.02) { ultimoZoom = zoomAtual; cb.aoZoom(Math.round(zoomAtual * 100) / 100); }
+    if (Math.abs(zoomAtual - ultimoZoom) > 0.02) { ultimoZoom = zoomAtual; informarZoom(Math.round(zoomAtual * 100) / 100); }
   });
 
   // ---------- Laço: só com a maquete na tela e a aba visível ----------
@@ -321,6 +340,9 @@ export function criarMotor(host: HTMLElement, cb: Callbacks, reduzir: boolean): 
       voar(s.radius, s.phi, alvoAz, 0.8, controles.target.clone());
     },
     zoom: z => {
+      // Eco de um aviso da própria maquete: a tela devolve o zoom que ela informou (às vezes um quadro depois, já com
+      // outro valor informado). Não é um pedido; senão o voo de entrada mudava de destino e a câmera parava num zoom qualquer.
+      if (ehEco(z)) return;
       if (Math.abs(z - zoomAtual) < 0.03) return;
       const d = encaixe / Math.max(0.6, z);
       camera.position.sub(controles.target).setLength(d).add(controles.target);
@@ -329,7 +351,7 @@ export function criarMotor(host: HTMLElement, cb: Callbacks, reduzir: boolean): 
       controles.update(); sujo = 2;
     },
     tema: v => { if (v !== noite) { noite = v; aplicarTema(); } },
-    vistaPadrao: () => { voar(encaixe, POLAR_PADRAO, azimuteDa(vistaAtual), 0.9); zoomAtual = 1; ultimoZoom = 1; cb.aoZoom(1); },
+    vistaPadrao: () => { voar(encaixe, POLAR_PADRAO, azimuteDa(vistaAtual), 0.9); zoomAtual = 1; ultimoZoom = 1; informarZoom(1); },
     destruir: () => {
       destruido = true;
       renderer.setAnimationLoop(null);
