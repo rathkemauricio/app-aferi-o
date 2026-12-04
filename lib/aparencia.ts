@@ -6,7 +6,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 // Aparência deste aparelho (celular ou navegador): fundo de cada card de módulo e fundo do app, com cor sólida ou
 // imagem. Não vai para o servidor. As chaves ficam fora do prefixo "nevoeiro." de propósito: trocar de rede no
 // aparelho apaga os dados da rede anterior, não a aparência.
-// Sem fundo escolhido, o card usa a arte padrão (ui/arteCard.tsx) e o app, a cor do tema.
+// Sem fundo escolhido, o card usa o fundo padrão (ui/cardModulo.tsx) e o app, a cor do tema.
 
 /** Fundo escolhido: cor sólida (#rrggbb) ou imagem (id da imagem guardada neste aparelho). */
 export type Fundo = { tipo: 'cor'; cor: string } | { tipo: 'imagem'; imagem: string };

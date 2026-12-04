@@ -16,9 +16,8 @@ import { Alvo, RolagemTutorial, useTutorialAutomatico } from '../../tutoriais';
 import { ArrowRightIcon, DropIcon, HourglassIcon, GasPumpIcon, LockSimpleIcon, MoonIcon, SignOutIcon, SquaresFourIcon, StorefrontIcon, SunIcon, UserCircleIcon } from '../../ui/icons';
 import { Card, confirmAction, EmptyState, IconButton, IconTile, ListRow, SectionHeader, StatusPill } from '../../ui/kit';
 import { createTypography, radius, space, ThemeContext, type ThemeColors } from '../../ui/theme';
-import { ehEscura, useAparencia, useImagem } from '../../lib/aparencia';
-import { ArteCard, AZUL_CARD, FUNDO_ARTE } from '../../ui/arteCard';
-import { FundoDaTela, ImagemDoCard } from '../../ui/fundoTela';
+import { CardModulo } from '../../ui/cardModulo';
+import { FundoDaTela } from '../../ui/fundoTela';
 
 // Tela inicial após o login: lista os módulos disponíveis. Não conhece detalhes de nenhum módulo.
 export default function ModuleLauncher() {
@@ -86,7 +85,7 @@ export default function ModuleLauncher() {
           </View>
           {!modulos.length ? <EmptyState icon={LockSimpleIcon} title="Nenhum módulo liberado" text="O administrador ainda não liberou módulos para a sua conta." /> : null}
           <Alvo id="inicio-modulos"><View style={s.grid}>
-            {modulos.map(m => <ModuleCard key={m.id} module={m} desktop onOpen={() => router.push(m.route)} />)}
+            {modulos.map(m => <CardModulo key={m.id} modulo={m} filiais={filiais.length} onOpen={() => router.push(m.route)} />)}
           </View></Alvo>
 
           {/* Conta de filial: só Contagens (sem cadastros da rede). */}
@@ -149,7 +148,7 @@ export default function ModuleLauncher() {
           <EmptyState icon={LockSimpleIcon} title="Nenhum módulo liberado" text="O administrador ainda não liberou módulos para a sua conta." />
         ) : null}
         <Alvo id="inicio-modulos"><View style={s.grid}>
-          {modulos.map(m => <ModuleCard key={m.id} module={m} onOpen={() => abrirModulo(m)} />)}
+          {modulos.map(m => <CardModulo key={m.id} modulo={m} filiais={filiais.length} onOpen={() => abrirModulo(m)} />)}
           <View style={[s.tile, s.placeholder]}>
             <IconTile icon={SquaresFourIcon} tint="slate" size={44} />
             <Text style={[t.bodyStrong, { color: colors.onBg }]}>Novos módulos</Text>
@@ -169,43 +168,6 @@ export default function ModuleLauncher() {
         <Text style={[t.captionBg, { textAlign: 'center', marginTop: space.sm }]}>{rotuloVersao}</Text>
       </RolagemTutorial>
     </SafeAreaView>
-  );
-}
-
-/**
- * Card do módulo. Fundo: a arte padrão (fundo escuro com blocos e rastros de luz, ui/arteCard.tsx) ou a cor ou imagem
- * escolhida em Configurações → Aparência (por módulo, neste aparelho). Seta e avisos em azul.
- */
-function ModuleCard({ module: m, onOpen, desktop = false }: { module: AppModule; onOpen: () => void; desktop?: boolean }) {
-  const { colors } = useContext(ThemeContext);
-  const Icone = m.icon;
-  const t = useMemo(() => createTypography(colors), [colors]);
-  const s = useMemo(() => createStyles(colors, desktop), [colors, desktop]);
-  const aviso = m.useAviso?.() ?? null;
-  const fundo = useAparencia().cards[m.id];
-  const imagem = useImagem(fundo?.tipo === 'imagem' ? fundo.imagem : null);
-  // Texto claro sobre a arte, a imagem ou uma cor escura; escuro sobre uma cor clara.
-  const claro = fundo?.tipo === 'cor' && !ehEscura(fundo.cor);
-  const corTexto = claro ? '#0f1f3d' : '#f3f6fb';
-  const corSuave = claro ? '#3f4d68' : '#b9c4d6';
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Abrir módulo ${m.name}`}
-      onPress={onOpen}
-      style={({ pressed }) => [s.tile, s.cardArte, fundo?.tipo === 'cor' && { backgroundColor: fundo.cor }, pressed && s.pressedArte]}
-    >
-      {!fundo ? <ArteCard chave={m.id} /> : fundo.tipo === 'imagem' ? <ImagemDoCard uri={imagem} /> : null}
-      <View style={s.tileTop}>
-        <View style={[s.iconeModulo, claro ? s.iconeClaro : s.iconeEscuro]}>
-          <Icone size={24} color={corTexto} />
-        </View>
-        <View style={s.open}><ArrowRightIcon size={16} color="#ffffff" weight="bold" /></View>
-      </View>
-      <Text style={[t.section, s.tileName, { color: corTexto }]}>{m.name}</Text>
-      <Text style={[t.caption, { color: corSuave }]}>{m.description}</Text>
-      {aviso ? <View style={[s.avisoCard, { flexDirection: 'row', alignItems: 'center', gap: 5 }]}><HourglassIcon size={13} color="#ffffff" weight="bold" /><Text style={s.avisoCardTxt}>{aviso}</Text></View> : null}
-    </Pressable>
   );
 }
 
@@ -248,13 +210,7 @@ const createStyles = (c: ThemeColors, desktop = false) => StyleSheet.create({
   tileName: { marginTop: 2 },
   listCard: { padding: space.xs, gap: 0 },
   divided: { borderTopWidth: 1, borderTopColor: c.border, borderRadius: 0 },
-  open: { width: 32, height: 32, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: AZUL_CARD },
-  cardArte: { backgroundColor: FUNDO_ARTE, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)', shadowColor: '#05070b', shadowOpacity: 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
-  pressedArte: { transform: [{ scale: 0.98 }], opacity: 0.92 },
-  iconeEscuro: { backgroundColor: 'rgba(255,255,255,0.09)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
-  iconeClaro: { backgroundColor: 'rgba(15,31,61,0.07)', borderWidth: 1, borderColor: 'rgba(15,31,61,0.08)' },
-  avisoCard: { alignSelf: 'flex-start', marginTop: 6, backgroundColor: AZUL_CARD, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3 },
-  avisoCardTxt: { color: '#ffffff', fontSize: 12, fontWeight: '700' },
+  open: { width: 32, height: 32, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: c.mint },
   iconeModulo: { width: 48, height: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   aviso: { alignSelf: 'flex-start', marginTop: 6, backgroundColor: c.mint, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3 },
   avisoTxt: { color: c.onMint, fontSize: 12, fontWeight: '700' },

@@ -17,8 +17,7 @@ import { createTypography, ESCALAS, pageMaxWidth, radius, space, type Tema, TEMA
 import { BotaoVoltar } from '../../ui/voltar';
 import { ehEscura, escolherImagemDeFundo, type Fundo, guardarImagem, setFundoApp, setFundoCard, useAparencia, useImagem } from '../../lib/aparencia';
 import { type AppModule, MODULES } from '../../modules/registry';
-import { ArteCard, FUNDO_ARTE } from '../../ui/arteCard';
-import { ImagemDoCard } from '../../ui/fundoTela';
+import { estiloDoModulo } from '../../ui/cardModulo';
 
 /** Cores para o fundo do app (claras e escuras) e para os cards (escuras, médias e algumas claras). */
 const CORES_APP = ['#f4f3ef', '#eef2f8', '#e6eefb', '#f8efe4', '#f1ecf7', '#e9eeea', '#0b1220', '#111827', '#14213d', '#1b2333', '#1f2a37', '#22252b'];
@@ -194,14 +193,14 @@ export default function ConfiguracoesScreen() {
           <Text style={t.caption}>Vale só para {celular ? 'este celular' : 'este navegador'}. Com fundo próprio, os temas ficam só no claro e no escuro.</Text>
         </Card>
         <Card>
-          {linha('Cards dos módulos', 'Cada card pode ter a arte padrão, uma cor sólida ou uma imagem. Toque num módulo para mudar.', null)}
+          {linha('Cards dos módulos', 'Cada card pode ter o fundo padrão, uma cor sólida ou uma imagem. Toque num módulo para mudar.', null)}
           {modulosVisiveis.map(m => (
             <Pressable key={m.id} accessibilityRole="button" accessibilityLabel={`Fundo do card ${m.name}`} onPress={() => setCardAberto(m)}
               style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 6 }, pressed && { opacity: 0.75 }]}>
               <MiniCard modulo={m} fundo={visual.cards[m.id]} />
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={t.bodyStrong} numberOfLines={1}>{m.name}</Text>
-                <Text style={t.caption}>{ROTULO_FUNDO(visual.cards[m.id], 'Arte padrão')}</Text>
+                <Text style={t.caption}>{ROTULO_FUNDO(visual.cards[m.id], 'Padrão')}</Text>
               </View>
               <Text style={{ color: colors.accentText, fontWeight: '700' }}>Alterar</Text>
             </Pressable>
@@ -289,16 +288,19 @@ function Amostras({ cores, valor, onEscolher }: { cores: string[]; valor: string
   );
 }
 
-/** Miniatura do card do módulo com o fundo escolhido. */
+/** Miniatura do card do módulo com o fundo escolhido (padrão: o cartão escuro com o ícone na cor do módulo). */
 function MiniCard({ modulo, fundo, grande = false }: { modulo: AppModule; fundo: Fundo | undefined; grande?: boolean }) {
   const imagem = useImagem(fundo?.tipo === 'imagem' ? fundo.imagem : null);
   const Icone = modulo.icon;
+  const est = estiloDoModulo(modulo.id);
   const claro = fundo?.tipo === 'cor' && !ehEscura(fundo.cor);
   const w = grande ? 260 : 84, h = grande ? 150 : 52;
   return (
-    <View style={{ width: w, height: h, borderRadius: grande ? 16 : 10, overflow: 'hidden', backgroundColor: fundo?.tipo === 'cor' ? fundo.cor : FUNDO_ARTE, padding: grande ? 14 : 7, justifyContent: 'space-between' }}>
-      {!fundo ? <ArteCard chave={modulo.id} /> : fundo.tipo === 'imagem' ? <ImagemDoCard uri={imagem} /> : null}
-      <Icone size={grande ? 22 : 14} color={claro ? '#0f1f3d' : '#f3f6fb'} />
+    <View style={{ width: w, height: h, borderRadius: grande ? 18 : 10, overflow: 'hidden', backgroundColor: fundo?.tipo === 'cor' ? fundo.cor : '#1b201f', padding: grande ? 14 : 7, justifyContent: 'space-between' }}>
+      {fundo?.tipo === 'imagem' && imagem ? <><Image source={{ uri: imagem }} style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }} resizeMode="cover" /><View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: 'rgba(5,7,11,0.5)' }} /></> : null}
+      <View style={{ width: grande ? 40 : 20, height: grande ? 40 : 20, borderRadius: grande ? 11 : 6, backgroundColor: est.cor, alignItems: 'center', justifyContent: 'center' }}>
+        <Icone size={grande ? 22 : 12} color="#ffffff" />
+      </View>
       {grande ? <Text style={{ color: claro ? '#0f1f3d' : '#f3f6fb', fontWeight: '800', fontSize: 16 }}>{modulo.name}</Text> : null}
     </View>
   );
@@ -320,14 +322,14 @@ function FundoDoCard({ modulo, fundo, onClose }: { modulo: AppModule; fundo: Fun
   return (
     <Sheet title={`Card: ${modulo.name}`} onClose={onClose}>
       <View style={{ alignItems: 'center' }}><MiniCard modulo={modulo} fundo={fundo} grande /></View>
-      <ChoiceChips value={tipo === 'padrao' ? 'Arte padrão' : tipo === 'cor' ? 'Cor' : 'Imagem'} options={['Arte padrão', 'Cor', 'Imagem']} onChange={v => {
-        if (v === 'Arte padrão') setFundoCard(modulo.id, null);
+      <ChoiceChips value={tipo === 'padrao' ? 'Padrão' : tipo === 'cor' ? 'Cor' : 'Imagem'} options={['Padrão', 'Cor', 'Imagem']} onChange={v => {
+        if (v === 'Padrão') setFundoCard(modulo.id, null);
         else if (v === 'Cor') { if (fundo?.tipo !== 'cor') setFundoCard(modulo.id, { tipo: 'cor', cor: CORES_CARD[3] }); }
         else void escolherImagem();
       }} />
       {fundo?.tipo === 'cor' ? <Amostras cores={CORES_CARD} valor={fundo.cor} onEscolher={cor => setFundoCard(modulo.id, { tipo: 'cor', cor })} /> : null}
       {fundo?.tipo === 'imagem' ? <Button title={lendo ? 'Abrindo…' : 'Trocar imagem'} size="sm" variant="secondary" disabled={lendo} onPress={() => void escolherImagem()} /> : null}
-      <Text style={t.caption}>A arte padrão é o fundo escuro com blocos e rastros de luz, diferente em cada módulo. Imagens ficam com um degradê escuro embaixo para o nome continuar legível.</Text>
+      <Text style={t.caption}>O padrão é o cartão escuro com um desenho discreto do assunto do módulo. Imagens ficam com um véu escuro para o texto continuar legível.</Text>
     </Sheet>
   );
 }
