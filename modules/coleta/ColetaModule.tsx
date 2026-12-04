@@ -1159,7 +1159,7 @@ function ContagemTela({ c: ct, inv, dados, tela: telaPedida, nav }: { c: Contage
                   }
                   return (
                     <Pressable key={x.codigo} accessibilityRole={pode ? 'button' : undefined} disabled={!pode} onPress={() => { setSel(x.codigo); mudar({ aba: 'coleta' }); }}
-                      style={({ pressed }) => [k.item, { backgroundColor: c.surface, borderLeftColor: x.saldo === 0 ? P.acao : c.borderStrong }, pressed && { opacity: 0.8 }]}>
+                      style={({ pressed }) => [k.item, { backgroundColor: c.surface, borderColor: x.saldo === 0 ? P.acao : c.border }, pressed && { opacity: 0.8 }]}>
                       <View style={{ flex: 1, gap: 2 }}>
                         <Text style={[k.mono, { color: c.textMuted }]} numberOfLines={1}>{x.codigo} · {x.categoria}</Text>
                         <Text style={[k.cTxt, { color: c.text, fontSize: 15 }]} numberOfLines={2}>{x.nome}</Text>
@@ -1439,7 +1439,6 @@ function LinhaLista({ ct, r, p, qq, meu, partes, onCorrigir, historico, expandiv
   const s0 = situacaoNaRodada(p, r, qq);
   const s = !verSaldo && s0 !== 'pendente' ? 'coletado' : s0;
   const cor = s === 'correto' ? c.success : s === 'divergente' ? c.danger : s === 'coletado' ? c.accent : c.warning;
-  const fundo = s === 'correto' ? c.successSoft : s === 'divergente' ? c.dangerSoft : c.surface;
   const mostrarSalvo = (msg: string) => {
     setSalvo(msg);
     if (timer.current) clearTimeout(timer.current);
@@ -1481,14 +1480,15 @@ function LinhaLista({ ct, r, p, qq, meu, partes, onCorrigir, historico, expandiv
   };
   const ultimas = (partes ?? []).slice(-6);
   return (
-    <View style={[k.item, k.linhaLista, { backgroundColor: fundo, borderLeftColor: cor }]}>
+    <View style={[k.item, k.linhaLista, { backgroundColor: c.surface, borderColor: s === 'pendente' ? c.border : cor }]}>
+      <View style={[k.focoAba, { backgroundColor: estiloDoModulo('coleta').cor }]}><Text style={k.focoAbaTxt} numberOfLines={1}>{p.categoria || 'Sem categoria'}</Text></View>
       <View style={{ flexDirection: 'row', gap: space.sm }}>
         <Pressable disabled={!expandivel} accessibilityRole={expandivel ? 'button' : undefined} accessibilityState={expandivel ? { expanded: aberto } : undefined}
           accessibilityLabel={expandivel ? `${aberto ? 'Recolher' : 'Expandir'} as informações de ${p.nome}` : undefined}
           onPress={() => setAberto(v => !v)} style={{ flex: 1, gap: 2, flexDirection: 'row', alignItems: 'center' }}>
           <View style={{ flex: 1, gap: 2 }}>
-            <Text style={[k.mono, { color: c.textMuted }]} numberOfLines={1}>{p.codigo} · {p.categoria}</Text>
-            <Text style={[k.cTxt, { color: c.text, fontSize: 15.5 }]} numberOfLines={aberto ? 4 : 2}>{p.nome}</Text>
+            <Text style={[k.focoNome, { color: c.text, fontSize: 17, lineHeight: 22 }]} numberOfLines={aberto ? 4 : 2}>{p.nome}</Text>
+            <Text style={[k.focoCod, { color: c.textMuted, fontSize: 13 }]} numberOfLines={1}>Cód. {p.codigo}</Text>
             {verSaldo
               ? <Text style={[k.cap, { color: c.textMuted }]} numberOfLines={1}>Saldo <Text style={[k.b, { color: c.text }]}>{fmtQ(p.saldo)}</Text> · <Text style={[k.b, { color: cor }]}>{s === 'correto' ? 'Correto' : s === 'divergente' ? `Incorreto (${(total ?? 0) - p.saldo > 0 ? '+' : ''}${fmtQ((total ?? 0) - p.saldo)})` : 'Pendente'}</Text></Text>
               : <Text style={[k.cap, k.b, { color: cor }]} numberOfLines={1}>{s === 'coletado' ? 'Coletado' : 'Pendente'}</Text>}
@@ -1498,7 +1498,7 @@ function LinhaLista({ ct, r, p, qq, meu, partes, onCorrigir, historico, expandiv
         <Pressable accessibilityRole="button" accessibilityLabel={`Total contado de ${p.nome}: ${total === null ? 'nada' : fmtQ(total)}. Toque para corrigir.`} disabled={total === null} onPress={onCorrigir}
           style={({ pressed }) => [k.totalLista, { borderColor: total === null ? c.border : cor, backgroundColor: c.surface }, pressed && { opacity: 0.75 }]}>
           <Text style={[k.cap, { color: c.textMuted, fontSize: 11 }]}>Contado</Text>
-          <Text style={[k.monoM, k.b, { color: total === null ? c.textFaint : c.text, fontSize: 22 }]}>{total === null ? '—' : fmtQ(total)}</Text>
+          <Text style={[k.focoDadoVal, { color: total === null ? c.textFaint : c.text, fontSize: 26 }]}>{total === null ? '—' : fmtQ(total)}</Text>
           {total !== null ? <Text style={[k.cap, { color: c.accentText, fontSize: 11 }]}>corrigir</Text> : null}
         </Pressable>
       </View>
@@ -1583,7 +1583,7 @@ function LinhaItem({ p, r, q, onPress }: { p: Produto; r: Rodada; q: [number | n
   const caixa = s === 'pendente' ? P.acao : cor[1];
   return (
     <Pressable accessibilityRole={onPress ? 'button' : undefined} accessibilityLabel={`${p.nome}: ${rotulo}${coletado !== null ? `, coletado ${fmtQ(coletado)}` : ''}`} disabled={!onPress} onPress={onPress}
-      style={({ pressed }) => [k.item, { backgroundColor: cor[0], borderLeftColor: caixa }, pressed && { opacity: 0.8 }]}>
+      style={({ pressed }) => [k.item, { backgroundColor: c.surface, borderColor: s === 'pendente' ? c.border : cor[1] }, pressed && { opacity: 0.8 }]}>
       <View style={[k.caixa, { backgroundColor: caixa }]}>
         <PackageIcon size={22} color={s === 'pendente' ? P.acaoTxt : '#fff'} weight="fill" />
       </View>
@@ -1901,6 +1901,7 @@ function Coleta({ ct, r, ativa, produtos, itens, lista, q, sel, setSel, rodadas,
             onDireita={abrirCorrecao} onEsquerda={() => zerarItem(ct, r, p, ja ?? 0, meu, feito)}
             onBloqueada={() => setAviso({ txt: 'Nada coletado deste item ainda: não há o que corrigir.', tom: 'erro' })}>
             <View style={[k.cItem, { backgroundColor: c.surface, borderColor: pendente ? P.acao : c.border }]}>
+              <View style={[k.focoAba, { backgroundColor: estiloDoModulo('coleta').cor }]}><Text style={k.focoAbaTxt} numberOfLines={1}>{p.categoria || 'Sem categoria'}</Text></View>
               <View style={[k.linha, { gap: 10 }]}>
                 <Text style={[k.mono, { color: c.textMuted, flex: 1 }]} numberOfLines={1}>Cód. <Text style={[k.b, { color: c.text }]}>{p.codigo}</Text>{lido && lido !== p.codigo ? `  ·  lido ${lido}` : ''}</Text>
                 <Pressable accessibilityRole="button" accessibilityLabel="Histórico de coletas do item" hitSlop={8} onPress={() => setVerHist(true)} style={[k.linha, { gap: 3 }]}>
@@ -2127,7 +2128,7 @@ function FinalizarRodada({ c: ct, inv, r, nav }: { c: Contagem; inv: Inventario;
         <Segmentos opcoes={ct.rodadas.map((s, i) => ({ id: String(i + 1), titulo: `Contagem ${i + 1}`, sub: ROTULO_RODADA[s] }))} valor={String(r)} onChange={() => undefined} />
         <Text style={[k.secao, { color: c.text }]}>Resumo da contagem · {res.total.toLocaleString('pt-BR')} itens</Text>
         {linhas.map(([n, t, s, tom]) => (
-          <View key={t} style={[k.item, { backgroundColor: cor(tom)[0], borderLeftColor: cor(tom)[1], alignItems: 'center' }]}>
+          <View key={t} style={[k.item, { backgroundColor: c.surface, borderColor: cor(tom)[1], alignItems: 'center' }]}>
             <Text style={[k.resN, { color: c.text }]}>{n.toLocaleString('pt-BR')}</Text>
             <View style={{ flex: 1 }}><Text style={[k.cTit, { color: c.text, fontSize: 16 }]}>{t}</Text><Text style={[k.cTxt, { color: c.textMuted }]}>{s}</Text></View>
           </View>
@@ -2360,16 +2361,16 @@ const k = StyleSheet.create({
   filtro: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 38, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1.5 },
   filtroPonto: { width: 8, height: 8, borderRadius: 4 },
   modoSL: { paddingHorizontal: space.lg, paddingVertical: space.sm, borderBottomWidth: 1, width: '100%', maxWidth: pageMaxWidth(720), alignSelf: 'center' },
-  linhaLista: { flexDirection: 'column', alignItems: 'stretch', gap: 8, paddingVertical: 12 },
+  linhaLista: { flexDirection: 'column', alignItems: 'stretch', gap: 10, paddingTop: 34, overflow: 'hidden' },
   detalheLista: { borderTopWidth: 1, paddingTop: 10, gap: 10 },
   linhaSomar: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  totalLista: { minWidth: 76, borderRadius: 12, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, paddingVertical: 4 },
-  somar: { height: 44, borderRadius: 12, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  totalLista: { minWidth: 88, borderRadius: 12, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 6 },
+  somar: { height: 52, borderRadius: 14, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 6 },
   salvoLista: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
   dicaLista: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 4 },
   passos: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  passo: { width: 42, height: 42, borderRadius: 21, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
-  qtdLista: { width: 68, height: 44, borderRadius: 10, borderWidth: 1.5, textAlign: 'center', fontSize: 18, fontWeight: '800', fontVariant: ['tabular-nums'], paddingHorizontal: 4 },
+  passo: { width: 52, height: 52, borderRadius: 14, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  qtdLista: { width: 68, minWidth: 0, height: 52, borderRadius: 14, borderWidth: 2, textAlign: 'center', fontSize: 24, fontWeight: '800', fontVariant: ['tabular-nums'], paddingHorizontal: 4 },
   topo: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingBottom: 14 },
   voltar: { width: 32, height: 40, alignItems: 'center', justifyContent: 'center', marginLeft: -6 },
   pausa: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', marginLeft: 6 },
@@ -2406,7 +2407,7 @@ const k = StyleSheet.create({
   abas: { flexDirection: 'row', borderBottomWidth: 1 },
   aba: { flex: 1, alignItems: 'center', paddingVertical: 13, borderBottomWidth: 3, borderBottomColor: 'transparent' },
   abaTxt: { fontSize: 16, fontWeight: '800' },
-  item: { flexDirection: 'row', gap: space.sm, padding: 14, borderRadius: 12, borderLeftWidth: 5 },
+  item: { flexDirection: 'row', gap: space.sm, padding: 14, borderRadius: 16, borderWidth: 1.5 },
   corrigir: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1.5, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 },
   caixa: { width: 40, height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center', alignSelf: 'center' },
   codigo: { flex: 1, minHeight: 54, borderWidth: 2, borderRadius: 12, paddingHorizontal: 14, fontSize: 19, fontFamily: 'monospace' },
@@ -2414,11 +2415,11 @@ const k = StyleSheet.create({
   coleta: { padding: space.md, gap: space.sm, width: '100%', maxWidth: 720, alignSelf: 'center' },
   cCodigo: { flex: 1, minHeight: 46, borderWidth: 2, borderRadius: 10, paddingHorizontal: 12, fontSize: 17, fontFamily: 'monospace' },
   cIcone: { width: 46, height: 46, borderRadius: 10, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
-  cItem: { borderWidth: 2, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, gap: 4 },
+  cItem: { borderWidth: 1.5, borderRadius: 16, paddingHorizontal: 14, paddingTop: 34, paddingBottom: 12, gap: 6, overflow: 'hidden' },
   cNome: { fontSize: 16, fontWeight: '800', lineHeight: 21 },
   cMini: { flex: 1, borderRadius: 8, paddingVertical: 6, paddingHorizontal: 8, gap: 1 },
   cMiniRot: { fontSize: 11, fontWeight: '700' },
-  cMiniVal: { fontSize: 18, fontWeight: '800', fontFamily: 'monospace' },
+  cMiniVal: { fontSize: 20, fontWeight: '800', fontVariant: ['tabular-nums'] },
   cVazio: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderStyle: 'dashed', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 14 },
   cQtd: { flex: 1, minHeight: 48, borderWidth: 2, borderRadius: 10, paddingHorizontal: 12, fontSize: 22, fontWeight: '800', textAlign: 'center' },
   cSalvar: { minHeight: 48, paddingHorizontal: 16, borderRadius: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
