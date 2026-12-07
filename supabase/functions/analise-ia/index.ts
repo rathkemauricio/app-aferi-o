@@ -285,6 +285,10 @@ Deno.serve(async req => {
     // Cada ação exige o módulo dela: Tempos e Movimentos ou Mapa de Risco.
     const modulo = body.acao === 'auditorias' ? 'riscos' : 'tempos';
     if (!conta.libera(modulo) || !conta.empresa) return json(403, { erro: modulo === 'riscos' ? 'O módulo Mapa de Risco não está liberado para esta conta.' : 'O módulo Tempos e Movimentos não está liberado para esta conta.' });
+    // Conta de filial: a análise da rede (auditorias) fica com a auditoria; a de Tempos, só da própria filial.
+    if (conta.filial && (body.acao === 'auditorias' || String(body.filial_id ?? '') !== conta.filial)) {
+      return json(403, { erro: 'A conta da filial só analisa os dados da própria filial.' });
+    }
     const u = { user: conta.user };
     const p = conta.perfil!;
     const nome = String(p.nome || String(p.email ?? u.user.email ?? '').split('@')[0]);

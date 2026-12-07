@@ -17,7 +17,7 @@ export function useAuditorias() {
 }
 
 /* ---------- Modelos de checklist ---------- */
-export const modelosCol = new Collection<ModeloChecklist>({ table: 'aud_modelos', storageKey: 'nevoeiro.auditoria.modelos.v1' });
+export const modelosCol = new Collection<ModeloChecklist>({ table: 'aud_modelos', cadastro: true, storageKey: 'nevoeiro.auditoria.modelos.v1' });
 /** Modelos disponíveis: o padrão (o gravado com id 'padrao' ou o embutido) primeiro, depois os cadastrados por nome. */
 export function useModelos() {
   const m = useCollection(modelosCol);

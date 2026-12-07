@@ -58,7 +58,7 @@ export const TUTORIAIS: TutorialApp[] = [
     soAdmin: true,
     passos: [
       { alvo: 'usuarios-criar', acao: 'toque', titulo: 'Criar conta', texto: 'Toque em Criar conta para ver as opções.', antes: ir('/usuarios'), espera: 600 },
-      { alvo: 'usuarios-tipos', espera: 450, titulo: 'Pessoa, filial ou empresa', texto: 'Pessoa: auditor ou gerente, com os módulos que você marcar. Filial: entra só em Contagens da própria filial. Empresa: um cliente novo, já liberado (só para o dono do EasyAudit).' },
+      { alvo: 'usuarios-tipos', espera: 450, titulo: 'Pessoa, filial ou empresa', texto: 'Pessoa: auditor ou gerente, com os módulos que você marcar. Filial: contas da filial (pista e conveniência), com os módulos que você marcar e só os dados dela. Empresa: um cliente novo, já liberado (só para o dono do EasyAudit).' },
       { titulo: 'É só preencher', texto: 'A pessoa recebe o e-mail com o link para criar a senha, ou você define a senha na hora. Feche a janela quando terminar.' },
     ],
   },

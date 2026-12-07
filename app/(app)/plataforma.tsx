@@ -21,7 +21,7 @@ type Empresa = {
   /** Todas as contas da rede. */
   contas: Conta[];
 };
-/** Conta de usuário (de uma rede ou sem rede). `filial`: conta de acesso de filial (só Contagens). */
+/** Conta de usuário (de uma rede ou sem rede). `filial`: conta de acesso de filial (só os dados da filial). */
 type Conta = { user_id: string; email: string; nome: string | null; papel: 'admin' | 'usuario'; ativo: boolean; modulos: string[]; filial: boolean; created_at: string };
 /** Mudar conta de rede: destino null = sem rede (a conta volta a escolher entre cadastrar o posto ou pedir acesso). */
 type Mudanca = { c: Conta; origem: Empresa | null; destino: string | null | undefined; papel: 'usuario' | 'admin'; modulos: string[] };

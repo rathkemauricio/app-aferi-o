@@ -8,9 +8,12 @@
 //   { acao: 'criar', email, nome, senha, papel, modulos }   (antigo) cria a conta com senha inicial → { ok, user_id }
 //   { acao: 'editar', user_id, nome?, email?, senha? }      altera nome, e-mail e/ou senha de uma conta da empresa → { ok }
 //   { acao: 'status', user_id, ativo }                      inativa ou reativa uma conta da empresa → { ok }
-//   { acao: 'acesso_filial', filial_id, email }  e-mail de acesso da filial: cria (ou troca o e-mail de) a conta da
-//        filial, que só usa Contagens e só vê as contagens da própria filial, e envia o link para criar a senha → { ok }
-//   { acao: 'bloquear_filial', filial_id }       tira o acesso da filial (a conta é inativada; o e-mail fica) → { ok }
+//   { acao: 'acesso_filial', filial_id, email, setor?: 'pista'|'conveniencia', modulos?, user_id? }  conta da filial:
+//        cria uma conta nova da filial (uma filial pode ter várias) ou, com user_id, troca o e-mail/categoria/módulos
+//        de uma que ela já tem; reativa e envia o link para criar a senha. A conta só vê os dados da própria filial
+//        (as políticas "Filial so a propria" do banco) → { ok, user_id }
+//   { acao: 'ajustar_filial', user_id, setor?, modulos? }   muda categoria e/ou módulos sem mandar e-mail → { ok }
+//   { acao: 'bloquear_filial', filial_id, user_id? }  bloqueia uma conta da filial (ou todas, sem user_id) → { ok }
 //   { acao: 'aceitar_pedido', pedido_id, papel, modulos }  aprova o pedido de quem pediu para entrar na rede: a conta
 //        passa a ser da empresa, com o papel e os módulos escolhidos, e a pessoa recebe um e-mail → { ok }
 //   { acao: 'recusar_pedido', pedido_id }        recusa o pedido (a conta continua sem empresa) → { ok }
@@ -216,57 +219,100 @@ async function status(body: { user_id?: string; ativo?: boolean }, ctx: Ctx) {
 }
 
 // ---------- Acesso da filial ----------
+// Uma filial pode ter várias contas (ex.: pista e conveniência). Todas veem os dados da própria filial e o que as
+// outras fazem; a categoria só identifica a conta. O administrador escolhe os módulos de cada conta (Agenda fica fora).
+const SETORES: Record<string, string> = { pista: 'Pista', conveniencia: 'Conveniência' };
+const NOMES_MODULOS: Record<string, string> = {
+  coleta: 'Contagens', tanques: 'Conferência de Estoque', afericoes: 'Aferições', croqui: 'Croqui', auditoria: 'Auditoria',
+  riscos: 'Mapa de Risco', tempos: 'Tempos e Movimentos', inventarios: 'Inventários',
+};
+const lerSetor = (v: unknown) => (v === 'pista' || v === 'conveniencia' ? v : null);
+/** Módulos que a conta de filial pode ter: os do plano da empresa, menos a Agenda (visitas da auditoria). */
+function lerModulosFilial(v: unknown, empresa: Empresa) {
+  if (!Array.isArray(v)) return null;
+  return [...new Set(v.map(String).filter(m => m !== 'agenda' && empresa.modulos.includes(m)))];
+}
+
 async function filialDaEmpresa(id: string, ctx: Ctx) {
   const { data } = await admin.from('filiais').select('id,codigo,nome,email').eq('id', id).eq('empresa_id', ctx.empresa.id).is('deleted_at', null).maybeSingle();
   return data;
 }
+/** filiais.email = e-mail da primeira conta ativa da filial (aparece no cadastro; as contas ficam em profiles). */
+async function atualizarEmailDaFilial(filialId: string, ctx: Ctx) {
+  const { data } = await admin.from('profiles').select('email').eq('filial_id', filialId).eq('empresa_id', ctx.empresa.id).eq('ativo', true).order('created_at').limit(1);
+  await admin.from('filiais').update({ email: (data?.[0]?.email as string | undefined) ?? null }).eq('id', filialId).eq('empresa_id', ctx.empresa.id);
+}
+const nomeDaConta = (f: { codigo: string; nome: string }, setor: string | null) =>
+  `Filial ${f.codigo} · ${f.nome}${setor ? ` · ${SETORES[setor]}` : ''}`.slice(0, 80);
 
-async function emailDaFilial(ctx: Ctx, para: string, filial: string, link: string) {
+async function emailDaFilial(ctx: Ctx, para: string, filial: string, setor: string | null, modulos: string[], link: string) {
+  const nomes = modulos.map(m => NOMES_MODULOS[m] ?? m);
   await enviar({
     para,
     assunto: `Acesso da filial ${filial} ao EasyAudit · ${ctx.empresa.nome}`,
     html: layout({
       etiqueta: 'Acesso da filial',
-      titulo: 'A sua filial já pode fazer as contagens',
+      titulo: 'A sua filial já pode usar o EasyAudit',
       paragrafos: [
-        `<b style="color:#0f1f3d">${esc(ctx.euNome)}</b> liberou o acesso da filial ao EasyAudit da empresa <b style="color:#0f1f3d">${esc(ctx.empresa.nome)}</b>. Com ele a filial abre a contagem do estoque, conta pelo celular ou pelo coletor e vê o relatório na hora.`,
+        `<b style="color:#0f1f3d">${esc(ctx.euNome)}</b> liberou o acesso da filial ao EasyAudit da empresa <b style="color:#0f1f3d">${esc(ctx.empresa.nome)}</b>. Com ele você vê e lança os dados da sua filial nos módulos liberados. As outras contas da filial veem o que você faz, e você vê o que elas fazem.`,
       ],
-      destaques: [{ rotulo: 'Filial', valor: filial }, { rotulo: 'Empresa', valor: ctx.empresa.nome }, { rotulo: 'Login', valor: para }, { rotulo: 'Módulo', valor: 'Contagens' }],
+      destaques: [
+        { rotulo: 'Filial', valor: filial },
+        ...(setor ? [{ rotulo: 'Categoria', valor: SETORES[setor] }] : []),
+        { rotulo: 'Empresa', valor: ctx.empresa.nome }, { rotulo: 'Login', valor: para },
+        { rotulo: nomes.length > 1 ? 'Módulos' : 'Módulo', valor: nomes.join(', ') || 'Contagens' },
+      ],
       passos: [
-        'Toque no botão abaixo e crie a senha da filial.',
+        'Toque no botão abaixo e crie a sua senha.',
         `Entre no app do celular ou em <a href="${APP_URL}" style="color:#0f1f3d;font-weight:700">${esc(APP_URL.replace(/^https?:\/\//, ''))}</a> com este e-mail e a senha.`,
-        'Em Contagens, escolha como a filial conta: com leitor de código ou pelo celular (lista, câmera ou digitando).',
+        ...(modulos.includes('coleta') ? ['Em Contagens, escolha como a filial conta: com leitor de código ou pelo celular (lista, câmera ou digitando).'] : []),
       ],
-      botao: { texto: 'Criar a senha da filial', url: link },
+      botao: { texto: 'Criar a senha', url: link },
       rodape: 'O link vale por pouco tempo. Se expirar, peça ao administrador para enviar de novo. Se você não esperava este e-mail, ignore-o.',
     }),
   });
 }
 
-async function acessoFilial(body: { filial_id?: string; email?: string }, ctx: Ctx) {
+/**
+ * Cria uma conta da filial ou, com user_id, ajusta uma que a filial já tem (e-mail, categoria, módulos), reativa e
+ * manda o link de novo. Sem user_id, um e-mail que já é conta desta filial também é tratado como essa conta.
+ */
+async function acessoFilial(body: { filial_id?: string; email?: string; setor?: unknown; modulos?: unknown; user_id?: string }, ctx: Ctx) {
   const f = await filialDaEmpresa(String(body.filial_id ?? ''), ctx);
   if (!f) return json(404, { erro: 'Filial não encontrada na sua empresa.' });
   const email = String(body.email ?? '').trim().toLowerCase();
-  if (!EMAIL_RE.test(email)) return json(400, { erro: 'Informe um e-mail válido para a filial.' });
-  const rotulo = `${f.codigo} · ${f.nome}`;
-  const nome = `Filial ${rotulo}`.slice(0, 80);
-  const voltar = `${enderecoApp(ctx)}/redefinir-senha?convite=1`;
-  const perfilFilial = { empresa_id: ctx.empresa.id, filial_id: f.id, email, nome, papel: 'usuario', modulos: ['coleta'], ativo: true };
+  if (!EMAIL_RE.test(email)) return json(400, { erro: 'Informe um e-mail válido para a conta da filial.' });
 
-  const { data: daFilial } = await admin.from('profiles').select('user_id,email').eq('filial_id', f.id).maybeSingle();
-  const { data: doEmail } = await admin.from('profiles').select('user_id,empresa_id,filial_id').eq('email', email).maybeSingle();
-  if (doEmail && doEmail.user_id !== daFilial?.user_id) {
+  const { data: doEmail } = await admin.from('profiles').select('user_id,empresa_id,filial_id,email,filial_setor,modulos').eq('email', email).maybeSingle();
+  let atual: { user_id: string; email: string; filial_setor: string | null; modulos: string[] | null } | null = null;
+  if (body.user_id) {
+    const { data } = await admin.from('profiles').select('user_id,email,filial_setor,modulos').eq('user_id', String(body.user_id)).eq('filial_id', f.id).eq('empresa_id', ctx.empresa.id).maybeSingle();
+    if (!data) return json(404, { erro: 'Conta não encontrada nesta filial.' });
+    atual = data;
+  } else if (doEmail?.filial_id === f.id && doEmail.empresa_id === ctx.empresa.id) {
+    atual = doEmail;
+  }
+  if (doEmail && doEmail.user_id !== atual?.user_id) {
     if (doEmail.empresa_id && doEmail.empresa_id !== ctx.empresa.id) return json(409, { erro: `${email} já pertence a outra empresa no EasyAudit.` });
+    if (doEmail.filial_id === f.id) return json(409, { erro: `${email} já é uma conta desta filial.` });
     if (doEmail.filial_id) return json(409, { erro: `${email} já é o acesso de outra filial.` });
     if (doEmail.empresa_id) return json(409, { erro: `${email} já é uma conta da auditoria. Use um e-mail próprio da filial.` });
   }
 
+  const setor = body.setor === undefined ? (atual?.filial_setor ?? null) : lerSetor(body.setor);
+  const modulos = lerModulosFilial(body.modulos, ctx.empresa) ?? (atual?.modulos?.length ? atual.modulos : ['coleta']);
+  if (!modulos.length) return json(400, { erro: 'Marque ao menos um módulo para a conta da filial.' });
+  const rotulo = `${f.codigo} · ${f.nome}`;
+  const nome = nomeDaConta(f, setor);
+  const voltar = `${enderecoApp(ctx)}/redefinir-senha?convite=1`;
+  const perfilFilial = { empresa_id: ctx.empresa.id, filial_id: f.id, filial_setor: setor, email, nome, papel: 'usuario', modulos, ativo: true };
+
   let userId: string;
   let link: string | undefined;
-  if (daFilial) {
-    // A filial já tem conta: troca o e-mail (se mudou), reativa e manda o link de novo.
-    userId = daFilial.user_id;
-    if (daFilial.email !== email) {
+  if (atual) {
+    // Conta que a filial já tem: troca o e-mail (se mudou), reativa e manda o link de novo.
+    userId = atual.user_id;
+    if (atual.email !== email) {
       const { error } = await admin.auth.admin.updateUserById(userId, { email, email_confirm: true });
       if (error) return emailEmUso(error) ? json(409, { erro: `Já existe outra conta com ${email}.` }) : json(500, { erro: error.message });
     }
@@ -276,7 +322,7 @@ async function acessoFilial(body: { filial_id?: string; email?: string }, ctx: C
     const { data: l } = await admin.auth.admin.generateLink({ type: 'recovery', email, options: { redirectTo: voltar } });
     link = l?.properties?.action_link;
   } else if (doEmail) {
-    // Conta criada sozinha com este e-mail, sem empresa: vira a conta da filial.
+    // Conta criada sozinha com este e-mail, sem empresa: vira uma conta da filial.
     userId = doEmail.user_id;
     const { error } = await admin.from('profiles').update(perfilFilial).eq('user_id', userId);
     if (error) return json(500, { erro: `Não foi possível ligar a conta à filial: ${error.message}` });
@@ -297,21 +343,44 @@ async function acessoFilial(body: { filial_id?: string; email?: string }, ctx: C
       return json(500, { erro: `Não foi possível preparar a conta da filial: ${e2.message}` });
     }
   }
-  const { error: e3 } = await admin.from('filiais').update({ email }).eq('id', f.id).eq('empresa_id', ctx.empresa.id);
-  if (e3) throw new Error(`Conta pronta, mas o e-mail não foi gravado na filial: ${e3.message}`);
-  if (link) await emailDaFilial(ctx, email, rotulo, link);
+  await atualizarEmailDaFilial(f.id, ctx);
+  if (link) await emailDaFilial(ctx, email, rotulo, setor, modulos, link);
   return json(200, { ok: true, user_id: userId });
 }
 
-async function bloquearFilial(body: { filial_id?: string }, ctx: Ctx) {
+/** Muda a categoria e/ou os módulos de uma conta da filial, sem mandar e-mail. */
+async function ajustarFilial(body: { user_id?: string; setor?: unknown; modulos?: unknown }, ctx: Ctx) {
+  const { data: p } = await admin.from('profiles').select('user_id,filial_id,filial_setor').eq('user_id', String(body.user_id ?? '')).eq('empresa_id', ctx.empresa.id).maybeSingle();
+  if (!p?.filial_id) return json(404, { erro: 'Conta da filial não encontrada na sua empresa.' });
+  const f = await filialDaEmpresa(p.filial_id, ctx);
+  if (!f) return json(404, { erro: 'Filial não encontrada na sua empresa.' });
+  const mud: Record<string, unknown> = {};
+  if (body.setor !== undefined) { const s = lerSetor(body.setor); mud.filial_setor = s; mud.nome = nomeDaConta(f, s); }
+  if (body.modulos !== undefined) {
+    const m = lerModulosFilial(body.modulos, ctx.empresa);
+    if (!m?.length) return json(400, { erro: 'Marque ao menos um módulo para a conta da filial.' });
+    mud.modulos = m;
+  }
+  if (!Object.keys(mud).length) return json(200, { ok: true });
+  const { error } = await admin.from('profiles').update(mud).eq('user_id', p.user_id);
+  if (error) throw new Error(error.message);
+  return json(200, { ok: true });
+}
+
+/** Bloqueia uma conta da filial (user_id) ou, sem user_id, todas as contas da filial. */
+async function bloquearFilial(body: { filial_id?: string; user_id?: string }, ctx: Ctx) {
   const f = await filialDaEmpresa(String(body.filial_id ?? ''), ctx);
   if (!f) return json(404, { erro: 'Filial não encontrada na sua empresa.' });
-  const { data: p } = await admin.from('profiles').select('user_id').eq('filial_id', f.id).eq('empresa_id', ctx.empresa.id).maybeSingle();
-  if (!p) return json(200, { ok: true });
-  const { error } = await admin.from('profiles').update({ ativo: false }).eq('user_id', p.user_id);
-  if (error) throw new Error(error.message);
-  const { error: e1 } = await admin.auth.admin.updateUserById(p.user_id, { ban_duration: BANIDO });
-  if (e1) throw new Error(`Acesso marcado como bloqueado, mas o login não: ${e1.message}`);
+  let q = admin.from('profiles').select('user_id').eq('filial_id', f.id).eq('empresa_id', ctx.empresa.id);
+  if (body.user_id) q = q.eq('user_id', String(body.user_id));
+  const { data: contas } = await q;
+  for (const p of contas ?? []) {
+    const { error } = await admin.from('profiles').update({ ativo: false }).eq('user_id', p.user_id);
+    if (error) throw new Error(error.message);
+    const { error: e1 } = await admin.auth.admin.updateUserById(p.user_id, { ban_duration: BANIDO });
+    if (e1) throw new Error(`Acesso marcado como bloqueado, mas o login não: ${e1.message}`);
+  }
+  await atualizarEmailDaFilial(f.id, ctx);
   return json(200, { ok: true });
 }
 
@@ -352,6 +421,7 @@ Deno.serve(async req => {
       case 'status': return await status(body, ctx);
       case 'acesso_filial': return await acessoFilial(body, ctx);
       case 'bloquear_filial': return await bloquearFilial(body, ctx);
+      case 'ajustar_filial': return await ajustarFilial(body, ctx);
       case 'aceitar_pedido': return await responder(body, ctx, true);
       case 'recusar_pedido': return await responder(body, ctx, false);
       default: return json(400, { erro: 'Ação desconhecida.' });

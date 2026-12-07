@@ -77,8 +77,11 @@ Deno.serve(async req => {
       ? ((await admin.from('filiais').select('codigo,nome').eq('id', p.filial_id).maybeSingle()).data as { codigo: string; nome: string } | null)
       : null;
 
-    // Conta de filial: a filial fica sem e-mail de acesso (o administrador pode cadastrar outro).
-    if (p?.filial_id) await admin.from('filiais').update({ email: null }).eq('id', p.filial_id).eq('empresa_id', p.empresa_id);
+    // Conta de filial: o e-mail da filial passa a ser o de outra conta ativa dela (ou nenhum).
+    if (p?.filial_id) {
+      const { data: outra } = await admin.from('profiles').select('email').eq('filial_id', p.filial_id).eq('empresa_id', p.empresa_id).eq('ativo', true).neq('user_id', u.id).order('created_at').limit(1);
+      await admin.from('filiais').update({ email: (outra?.[0]?.email as string | undefined) ?? null }).eq('id', p.filial_id).eq('empresa_id', p.empresa_id);
+    }
 
     const { error } = await admin.auth.admin.deleteUser(u.id);
     if (error) {

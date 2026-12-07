@@ -81,7 +81,8 @@ const metaDe = (a: Audit): Record<string, string> => ({ date: a.date, auditor: a
 const htmlEscape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char] ?? char));
 
 export default function AfericoesModule() {
-  const { isAdmin, podeAcessar } = useAuth();
+  const { isAdmin, podeAcessar, filialConta } = useAuth();
+  const cadastra = !filialConta; // conta de filial: afere e consulta; bombas e bicos são cadastro da auditoria
   // Quem aferiu = usuário logado (registrado sozinho). "Aferidor" é o instrumento de aferição (medida-padrão).
   const usuario = useUsuarioLogado();
   const ultimoAferidor = useRef('');
@@ -569,8 +570,10 @@ export default function AfericoesModule() {
                     <Text style={textStyles.caption}>{p.nozzles.length} bico(s)</Text>
                     {seta(pAberta)}
                   </Pressable>
-                  <IconButton icon={PencilSimpleIcon} label="Editar bomba" onPress={() => openForm('pump', { number: p.number, modelo: p.modelo ?? '' }, p.id, b.id)} />
-                  <IconButton icon={TrashIcon} tone="danger" label="Excluir bomba" onPress={() => removePump(b.id, p.id)} />
+                  {cadastra ? <>
+                    <IconButton icon={PencilSimpleIcon} label="Editar bomba" onPress={() => openForm('pump', { number: p.number, modelo: p.modelo ?? '' }, p.id, b.id)} />
+                    <IconButton icon={TrashIcon} tone="danger" label="Excluir bomba" onPress={() => removePump(b.id, p.id)} />
+                  </> : null}
                 </View>
                 {pAberta && <>
                   {p.nozzles.map(n => (
@@ -578,17 +581,20 @@ export default function AfericoesModule() {
                       <DropIcon size={15} color={tint.emerald.fg} weight="duotone" />
                       <Text style={textStyles.body}>Bico {n.number}{n.tanque ? <Text style={textStyles.caption}>{` · tanque ${n.tanque}`}</Text> : null}</Text>
                       <View style={s.flex}><StatusPill label={n.fuel} /></View>
-                      <IconButton icon={PencilSimpleIcon} label="Editar bico" onPress={() => openForm('nozzle', { number: n.number, fuel: n.fuel }, n.id, b.id, p.id)} />
-                      <IconButton icon={XIcon} tone="danger" label="Excluir bico" onPress={() => removeNozzle(b.id, p.id, n.id)} />
+                      {cadastra ? <>
+                        <IconButton icon={PencilSimpleIcon} label="Editar bico" onPress={() => openForm('nozzle', { number: n.number, fuel: n.fuel }, n.id, b.id, p.id)} />
+                        <IconButton icon={XIcon} tone="danger" label="Excluir bico" onPress={() => removeNozzle(b.id, p.id, n.id)} />
+                      </> : null}
                     </View>
                   ))}
                   {!p.nozzles.length ? <Text style={textStyles.caption}>Nenhum bico cadastrado nesta bomba.</Text> : null}
-                  <Button title="Adicionar bico" icon={PlusIcon} variant="ghost" size="sm" style={s.alignStart} onPress={() => openForm('nozzle', { number: '', fuel: FUELS[0] }, '', b.id, p.id)} />
+                  {cadastra ? <Button title="Adicionar bico" icon={PlusIcon} variant="ghost" size="sm" style={s.alignStart} onPress={() => openForm('nozzle', { number: '', fuel: FUELS[0] }, '', b.id, p.id)} /> : null}
                 </>}
               </View>
             );
           })}
-          <Button title="Adicionar bomba" icon={PlusIcon} variant="secondary" size="sm" onPress={() => openForm('pump', { number: '' }, '', b.id)} />
+          {cadastra ? <Button title="Adicionar bomba" icon={PlusIcon} variant="secondary" size="sm" onPress={() => openForm('pump', { number: '' }, '', b.id)} />
+            : <Text style={textStyles.caption}>Bombas e bicos são cadastrados pela auditoria.</Text>}
         </>}
       </Card>
     );
@@ -653,7 +659,7 @@ export default function AfericoesModule() {
             }) : <Text style={[textStyles.caption, s.padRow]}>Nenhum bico cadastrado nesta bomba.</Text>}
           </Card>
         ))}
-        {!branch.pumps.length && <EmptyState icon={GasPumpIcon} title="Filial sem bombas" text="Cadastre bombas e bicos na aba Filiais." action={{ label: 'Abrir filiais', onPress: () => setTab('filiais') }} />}
+        {!branch.pumps.length && <EmptyState icon={GasPumpIcon} title="Filial sem bombas" text={cadastra ? 'Cadastre bombas e bicos na aba Filiais.' : 'A auditoria ainda não cadastrou as bombas e bicos desta filial.'} action={cadastra ? { label: 'Abrir filiais', onPress: () => setTab('filiais') } : undefined} />}
         <Button title={`Revisar e finalizar (${filled})`} icon={CheckIcon} disabled={!filled} onPress={() => setAuditStage('final')} />
       </>;
     }

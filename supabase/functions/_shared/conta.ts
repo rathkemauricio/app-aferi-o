@@ -12,7 +12,7 @@ export type Conta = {
   libera: (modulo: string) => boolean;
   /** Administrador ativo de empresa ativa. */
   admin: boolean;
-  /** Conta de filial: id da filial (só usa Contagens, só as contagens da própria filial). null = auditoria. */
+  /** Conta de filial: id da filial (módulos marcados pelo administrador, só os dados da própria filial). null = auditoria. */
   filial: string | null;
 };
 
@@ -45,6 +45,7 @@ export async function contaDe(admin: SupabaseClient, req: Request): Promise<Cont
   return {
     user: u.user, perfil, empresa, filial,
     admin: ok && !filial && perfil!.papel === 'admin',
-    libera: (m: string) => ok && (empresa!.modulos ?? []).includes(m) && (filial ? m === 'coleta' : perfil!.papel === 'admin' || perfil!.modulos.includes(m)),
+    // Conta de filial: os módulos que o administrador marcou (menos a Agenda); os dados ficam presos à filial.
+    libera: (m: string) => ok && (empresa!.modulos ?? []).includes(m) && (filial ? m !== 'agenda' && perfil!.modulos.includes(m) : perfil!.papel === 'admin' || perfil!.modulos.includes(m)),
   };
 }

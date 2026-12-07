@@ -88,7 +88,7 @@ export default function ModuleLauncher() {
             {modulos.map(m => <CardModulo key={m.id} modulo={m} filiais={filiais.length} onOpen={() => router.push(m.route)} />)}
           </View></Alvo>
 
-          {/* Conta de filial: só Contagens (sem cadastros da rede). */}
+          {/* Conta de filial: só os módulos liberados (sem cadastros da rede). */}
           {filialConta ? null : <>
           <View style={s.webSectionHead}>
             <View><Text style={s.webSectionTitle}>Cadastros da rede</Text><Text style={s.webSectionSub}>Informações compartilhadas entre os módulos.</Text></View>

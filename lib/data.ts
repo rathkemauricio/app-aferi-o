@@ -5,7 +5,7 @@ import { Collection, type SyncRow, useCollection } from './sync';
 
 export type Filial = SyncRow & {
   codigo: string; nome: string; cidade: string; uf: string; bandeira: string;
-  /** E-mail de acesso da filial (conta que só usa Contagens, só as contagens da própria filial). */
+  /** E-mail da primeira conta ativa da filial (uma filial pode ter várias contas; ficam em profiles.filial_id). */
   email?: string | null;
   /** Contagens desta filial: com leitor de código (coletor) ou celular sem leitor (câmera, digitação ou lista). Padrão: com leitor. */
   contagem_leitor?: boolean;
@@ -22,9 +22,9 @@ export type DocTipo = 'equipamentos' | 'croqui' | 'dimensionamento';
 export type FilialDoc<P = unknown> = SyncRow & { filial_id: string; tipo: DocTipo; payload: P };
 export type ConfigRow<V = unknown> = SyncRow & { valor: V };
 
-export const filiaisCol = new Collection<Filial>({ table: 'filiais', storageKey: 'nevoeiro.shared.filiais.v1' });
-export const docsCol = new Collection<FilialDoc>({ table: 'filial_docs', storageKey: 'nevoeiro.shared.filial_docs.v1' });
-export const configCol = new Collection<ConfigRow>({ table: 'app_config', storageKey: 'nevoeiro.shared.app_config.v1' });
+export const filiaisCol = new Collection<Filial>({ table: 'filiais', cadastro: true, storageKey: 'nevoeiro.shared.filiais.v1' });
+export const docsCol = new Collection<FilialDoc>({ table: 'filial_docs', cadastro: true, storageKey: 'nevoeiro.shared.filial_docs.v1' });
+export const configCol = new Collection<ConfigRow>({ table: 'app_config', cadastro: true, storageKey: 'nevoeiro.shared.app_config.v1' });
 
 export const docId = (filialId: string, tipo: DocTipo) => `${filialId}:${tipo}`;
 export const novoId = (p: string) => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;

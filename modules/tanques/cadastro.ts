@@ -24,7 +24,7 @@ export type TanqueFilial = SyncRow & {
   capacidade?: number | null;
 };
 
-export const tanquesCol = new Collection<TanqueFilial>({ table: 'tq_tanques', storageKey: 'nevoeiro.tanques.cadastro.v1' });
+export const tanquesCol = new Collection<TanqueFilial>({ table: 'tq_tanques', cadastro: true, storageKey: 'nevoeiro.tanques.cadastro.v1' });
 
 const norm = (t: string) => t.trim().toLowerCase();
 const ordenarNumeros = (l: string[]) => [...l].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));

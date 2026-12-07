@@ -9,7 +9,7 @@ import { useCentralDeAvisos } from '../../lib/notificacoes';
 import { usePush } from '../../lib/push';
 import { acompanhando, usePresenca } from '../../lib/presenca';
 import { isSupabaseConfigured } from '../../lib/supabase';
-import { flushAll, setAvisoSomenteLeitura, setSyncEnabled, syncAll } from '../../lib/sync';
+import { flushAll, setAvisoCadastro, setAvisoSomenteLeitura, setSyncEnabled, syncAll } from '../../lib/sync';
 import { EyeIcon, PencilSimpleIcon } from '../../ui/icons';
 import { notify } from '../../ui/kit';
 import { ThemeContext } from '../../ui/theme';
@@ -37,7 +37,8 @@ export default function AppLayout() {
   }, []);
   useEffect(() => {
     setAvisoSomenteLeitura(() => notify('Só para ver', 'Você está nesta rede como auditor e não pode alterar nada. Para alterar, toque em "Trocar de rede" no alto e escolha "Administrar".', { tom: 'info' }));
-    return () => setAvisoSomenteLeitura(null);
+    setAvisoCadastro(() => notify('Cadastro da auditoria', 'Tanques, tabelas, bombas, croqui e os demais cadastros são feitos pela auditoria. A conta da filial vê e lança, mas não altera cadastros.', { tom: 'info' }));
+    return () => { setAvisoSomenteLeitura(null); setAvisoCadastro(null); };
   }, []);
   const stack = <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />;
   const conteudo = <View style={s.flex}><FaixaVisita />{stack}</View>;

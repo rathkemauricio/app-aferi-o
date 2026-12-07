@@ -2,6 +2,7 @@ import { useContext, useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import type { Combustivel } from '../../lib/combustiveis';
 import { CheckIcon, CopySimpleIcon, PlusIcon, TrashIcon, WarningIcon } from '../../ui/icons';
+import { useAuth } from '../../lib/auth';
 import { Button, Card, confirmAction, Field, notify, SectionHeader, Sheet } from '../../ui/kit';
 import { createTypography, radius, space, ThemeContext } from '../../ui/theme';
 import { alturaMaxima, type TabelaArqueacao, tabelaDoTanque, volumeTotal } from './arqueacao';
@@ -26,6 +27,7 @@ export function CadastroTanques({ filialId, cadastro, tabelas, sugestao, origemS
   const { colors } = useContext(ThemeContext);
   const t = useMemo(() => createTypography(colors), [colors]);
   const [ed, setEd] = useState<Edicao | null>(null);
+  const leitura = !!useAuth().filialConta; // conta de filial: consulta; o cadastro é da auditoria
 
   const editar = (x: TanqueFilial, novo: boolean) => setEd({
     t: x, numeroAntigo: novo ? null : x.numero, tabela: tabelaDoTanque(tabelas, novo ? '' : x.numero)?.id ?? null,
@@ -101,7 +103,7 @@ export function CadastroTanques({ filialId, cadastro, tabelas, sugestao, origemS
           const tab = tabelaDoTanque(tabelas, x.numero);
           const info = [x.capacidade ? `${fmt(x.capacidade)} L` : '', x.tipo && x.tipo !== 'simples' ? nomeTipo(x.tipo) : '', x.modelo ?? ''].filter(Boolean).join(' · ');
           return (
-            <Pressable key={x.id} accessibilityRole="button" accessibilityLabel={`Editar tanque ${x.numero}`} onPress={() => editar(x, false)}
+            <Pressable key={x.id} accessibilityRole={leitura ? undefined : 'button'} accessibilityLabel={leitura ? `Tanque ${x.numero}` : `Editar tanque ${x.numero}`} disabled={leitura} onPress={() => editar(x, false)}
               style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10 }, i > 0 && { borderTopWidth: 1, borderTopColor: colors.border }, pressed && { opacity: 0.7 }]}>
               <View style={{ minWidth: 34, height: 34, borderRadius: 17, paddingHorizontal: 6, backgroundColor: x.combustivel ? corComb(x.combustivel) : colors.surfaceMuted, alignItems: 'center', justifyContent: 'center' }}>
                 <Text style={{ color: '#fff', fontWeight: '800' }}>{x.numero}</Text>
@@ -113,20 +115,21 @@ export function CadastroTanques({ filialId, cadastro, tabelas, sugestao, origemS
                   {tab ? `Tabela ${tab.nome}` : 'Sem tabela (litros digitados)'}
                 </Text>
               </View>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Novo tanque igual ao ${x.numero}`} hitSlop={8} onPress={() => novo(x)}
+              {leitura ? null : <Pressable accessibilityRole="button" accessibilityLabel={`Novo tanque igual ao ${x.numero}`} hitSlop={8} onPress={() => novo(x)}
                 style={{ padding: 8, borderRadius: radius.control, backgroundColor: colors.surfaceMuted }}>
                 <CopySimpleIcon size={16} color={colors.textMuted} />
-              </Pressable>
+              </Pressable>}
             </Pressable>
           );
         })}
       </Card>
     ) : null}
-    <Button title={cadastro.length ? 'Adicionar tanque (igual ao último)' : 'Adicionar tanque'} icon={PlusIcon} variant="secondary" onPress={() => novo()} />
-    {!cadastro.length && sugestao.length ? (
+    {leitura ? <Text style={t.captionBg}>{cadastro.length ? 'Os tanques são cadastrados pela auditoria.' : 'Nenhum tanque cadastrado ainda: peça à auditoria.'}</Text>
+      : <Button title={cadastro.length ? 'Adicionar tanque (igual ao último)' : 'Adicionar tanque'} icon={PlusIcon} variant="secondary" onPress={() => novo()} />}
+    {!leitura && !cadastro.length && sugestao.length ? (
       <Button title={`Trazer ${sugestao.length} tanque(s) ${origemSugestao}`} icon={CopySimpleIcon} variant="ghost" size="sm" style={{ alignSelf: 'flex-start' }} onPress={trazer} />
     ) : null}
-    {cadastro.length ? <Text style={t.captionBg}>O botão de cópia ao lado de cada tanque cria outro igual (combustível, capacidade, tipo, marca e tabela) com o próximo número.</Text> : null}
+    {cadastro.length && !leitura ? <Text style={t.captionBg}>O botão de cópia ao lado de cada tanque cria outro igual (combustível, capacidade, tipo, marca e tabela) com o próximo número.</Text> : null}
 
     {ed ? (
       <Sheet title={ed.numeroAntigo ? `Tanque ${ed.numeroAntigo}` : 'Novo tanque'} onClose={() => setEd(null)}

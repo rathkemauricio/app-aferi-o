@@ -29,7 +29,8 @@ const espelhada = (i: Item) => (T[i.type]?.k === 'b' || T[i.type]?.k === 't') &&
 export default function CroquiModule() {
   const router = useRouter();
   const params = useLocalSearchParams<{ filial?: string; editar?: string }>();
-  const { isAdmin } = useAuth();
+  const { isAdmin, filialConta } = useAuth();
+  const desenha = !filialConta; // conta de filial: só vê o croqui (desenho é cadastro da auditoria)
   const { colors, mode } = useContext(ThemeContext);
   const t = useMemo(() => createTypography(colors), [colors]);
   const s = useMemo(() => createStyles(colors), [colors]);
@@ -46,7 +47,7 @@ export default function CroquiModule() {
   const bombas = useMemo(() => equipamentos?.pumps ?? [], [equipamentos]);
   const docsSnap = useCollection(docsCol);
   // Só grava o espelho depois de sincronizar: num aparelho novo, o croqui do servidor ainda pode estar chegando.
-  const podeGravarEspelho = docsSnap.loaded && (!isSyncEnabled() || docsCol.pulledOnce);
+  const podeGravarEspelho = !filialConta && docsSnap.loaded && (!isSyncEnabled() || docsCol.pulledOnce);
   const tipo = useCallback((nome: string) => tipoDoCombustivel(nome, catalogo), [catalogo]);
   // Tanques cadastrados da filial (Conferência de Estoque) também entram no croqui; as ligações aos bicos vêm do cadastro de bicos (3D).
   const tqSnap = useCollection(tanquesCol);
@@ -58,7 +59,7 @@ export default function CroquiModule() {
     return { items: tq.items, mudou: b.mudou || tq.mudou, semCadastro: b.semCadastro };
   }, [doc?.payload, bombas, tipo, tanques]);
 
-  const [editando, setEditando] = useState(params.editar === '1');
+  const [editando, setEditando] = useState(params.editar === '1' && !filialConta);
   const [items, setItems] = useState<Item[]>([]);
   const [sel, setSel] = useState<string | null>(null);
   const [nomes, setNomes] = useState(true);
@@ -191,7 +192,7 @@ export default function CroquiModule() {
             {!editando ? <Button title={ver3d ? 'Planta' : '3D'} icon={ver3d ? MapTrifoldIcon : CubeIcon} variant="secondary" size="sm" onPress={() => setVer3d(v => !v)} /> : null}
             {!editando && ver3d ? <IconButton icon={ArrowClockwiseIcon} label="Girar a vista" onPress={() => setGiro(g => ((g + 1) % 4) as Vista)} /> : null}
             <Button title={nomes ? 'Ocultar nomes' : 'Mostrar nomes'} variant="ghost" size="sm" onPress={() => setNomes(v => !v)} />
-            {editando
+            {!desenha ? null : editando
               ? <Button title="Concluir" icon={CheckIcon} size="sm" onPress={() => { setEditando(false); setSel(null); }} />
               : <Button title="Editar" icon={PencilSimpleIcon} size="sm" onPress={() => setEditando(true)} />}
           </View>
@@ -203,14 +204,14 @@ export default function CroquiModule() {
                 <Text style={[t.bodyStrong, s.flex]}>Bombas sem cadastro: {espelho.semCadastro.map(i => i.label || '?').join(', ')}</Text>
               </View>
               <Text style={t.caption}>Estas bombas estão no desenho, mas não no cadastro da filial (Aferições → Filiais), por isso não aparecem nas aferições. Cadastre-as lá com o mesmo número ou remova do croqui.</Text>
-              <Button title="Remover do croqui" icon={TrashIcon} variant="secondary" size="sm" style={{ alignSelf: 'flex-start' }} onPress={removerSemCadastro} />
+              {desenha ? <Button title="Remover do croqui" icon={TrashIcon} variant="secondary" size="sm" style={{ alignSelf: 'flex-start' }} onPress={removerSemCadastro} /> : null}
             </Card>
           )}
 
           {!items.length && !editando ? (
             <EmptyState icon={StorefrontIcon} title="Esta filial ainda não tem croqui"
               text="Cadastre as bombas e os bicos da filial em Aferições → Filiais: o croqui é montado com elas automaticamente. Ou entre no modo de edição para desenhar o terreno."
-              action={{ label: 'Começar a desenhar', icon: PencilSimpleIcon, onPress: () => setEditando(true) }} />
+              action={desenha ? { label: 'Começar a desenhar', icon: PencilSimpleIcon, onPress: () => setEditando(true) } : undefined} />
           ) : (
             !editando && ver3d
               ? <Maquete3D items={items} bandeira={filial.bandeira} mostrarNomes={nomes} vista={giro} fundo={paleta.ground} zoom={zoom} onZoom={setZoom} onDragChange={setArrastando} />

@@ -35,7 +35,7 @@ export type Categoria = SyncRow & Valores & {
 };
 
 /** Inventários: poucos milhares de linhas, ficam no aparelho e funcionam sem internet. */
-export const inventariosCol = new Collection<Inventario>({ table: 'inv_inventarios', storageKey: 'nevoeiro.inventarios.lista.v1' });
+export const inventariosCol = new Collection<Inventario>({ table: 'inv_inventarios', cadastro: true, storageKey: 'nevoeiro.inventarios.lista.v1' });
 
 export type Unidade = {
   chave: string; nome: string; legado: string; filial?: Filial;

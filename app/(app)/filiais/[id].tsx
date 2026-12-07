@@ -96,7 +96,7 @@ export default function FilialScreen() {
 
           </>}
 
-          {isAdmin && podeAcessar('coleta') ? <AcessoFilial filial={filial} /> : null}
+          {isAdmin ? <AcessoFilial filial={filial} /> : null}
 
           {isAdmin && <Button title="Excluir filial" icon={TrashIcon} variant="danger" size="sm" onPress={excluir} />}
         </>}

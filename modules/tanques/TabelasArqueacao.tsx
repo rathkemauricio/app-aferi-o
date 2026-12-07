@@ -32,6 +32,7 @@ export function TabelasArqueacao({ filialId, filialCodigo, filialNome, tanquesCo
   const { colors } = useContext(ThemeContext);
   const t = useMemo(() => createTypography(colors), [colors]);
   const tabelas = useTabelas(filialId);
+  const leitura = !!useAuth().filialConta; // conta de filial: consulta; o cadastro é da auditoria
   const [lendo, setLendo] = useState<string | null>(null);
   const [editando, setEditando] = useState<{ tabela: TabelaArqueacao; nova: boolean; avisos: string[] } | null>(null);
   const [documento, setDocumento] = useState<{ doc: DocumentoLido; arquivo: string } | null>(null);
@@ -87,12 +88,12 @@ export function TabelasArqueacao({ filialId, filialCodigo, filialNome, tanquesCo
           <ListRow icon={RulerIcon} tint={x.tanques.length ? 'sky' : 'slate'} title={x.nome || 'Tabela sem nome'}
             subtitle={`${x.tanques.length ? `Tanque${x.tanques.length === 1 ? '' : 's'} ${x.tanques.join(', ')}` : 'Nenhum tanque usa ainda'} · ${fmt(volumeTotal(x))} L em ${fmt(alturaMaxima(x))} cm`}
             right={conferir ? <StatusPill icon={WarningIcon} label={`${conferir} a conferir`} tone="warning" /> : undefined}
-            onPress={() => setEditando({ tabela: x, nova: false, avisos: [] })} />
+            onPress={leitura ? undefined : () => setEditando({ tabela: x, nova: false, avisos: [] })} />
         </Card>
       );
     })}
     {/* A tabela é importada pelo PDF no painel web; no app ela só é consultada e usada na medição. */}
-    {Platform.OS === 'web' ? <>
+    {leitura ? <Text style={t.captionBg}>As tabelas são cadastradas pela auditoria.</Text> : Platform.OS === 'web' ? <>
       <Button title={lendo ?? 'Importar PDF da filial (tanques, bicos e tabelas)'} icon={FileArrowUpIcon} variant="secondary" disabled={!!lendo} onPress={() => void importar()} />
       <Text style={t.captionBg}>O PDF da filial cadastra os tanques (número, combustível, capacidade, tipo e marca), as tabelas de cada um e as bombas e bicos ligados a eles (Aferições e Croqui). Um PDF só com a tabela de um tanque também serve.</Text>
     </>

@@ -1,12 +1,17 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import { useAuth } from '../lib/auth';
 import { type Filial, filiaisCol } from '../lib/data';
 import { supabase } from '../lib/supabase';
-import { EnvelopeSimpleIcon, LockSimpleIcon } from '../ui/icons';
+import { MODULES } from '../modules/registry';
+import { CheckIcon, EnvelopeSimpleIcon, LockSimpleIcon, PlusIcon } from '../ui/icons';
 import { Button, Card, confirmAction, Field, notify, SectionHeader, StatusPill } from '../ui/kit';
-import { createTypography, space, ThemeContext } from '../ui/theme';
+import { createTypography, radius, space, ThemeContext } from '../ui/theme';
 
-type ContaFilial = { user_id: string; email: string; ativo: boolean };
+export type SetorFilial = 'pista' | 'conveniencia';
+export const SETOR_ROTULO: Record<SetorFilial, string> = { pista: 'Pista', conveniencia: 'Conveniência' };
+export type ContaFilial = { user_id: string; email: string; ativo: boolean; filial_id: string; filial_setor: SetorFilial | null; modulos: string[] | null };
+export const CAMPOS_CONTA_FILIAL = 'user_id,email,ativo,filial_id,filial_setor,modulos';
 
 /** Chama a função "usuarios" e devolve o erro em português, se houver. */
 async function chamarUsuarios(body: Record<string, unknown>): Promise<string | null> {
@@ -18,68 +23,153 @@ async function chamarUsuarios(body: Record<string, unknown>): Promise<string | n
   return erro;
 }
 
+/** Módulos que uma conta de filial pode ter: os do plano, menos a Agenda (visitas da auditoria). */
+export function useModulosDaFilial() {
+  const { empresa } = useAuth();
+  return useMemo(() => MODULES.filter(m => m.id !== 'agenda' && (!empresa || empresa.modulos.includes(m.id))), [empresa]);
+}
+
+function Chip({ on, rotulo, onPress, radio }: { on: boolean; rotulo: string; onPress: () => void; radio?: boolean }) {
+  const { colors } = useContext(ThemeContext);
+  return (
+    <Pressable accessibilityRole={radio ? 'radio' : 'checkbox'} accessibilityState={radio ? { selected: on } : { checked: on }} onPress={onPress}
+      style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 12, borderRadius: radius.pill, borderWidth: 1, borderColor: on ? colors.accent : colors.borderStrong, backgroundColor: on ? colors.accentSoft : colors.surface }, pressed && { opacity: 0.7 }]}>
+      {on ? <CheckIcon size={14} color={colors.accentText} weight="bold" /> : null}
+      <Text style={{ fontSize: 13, fontWeight: '600', color: on ? colors.accentText : colors.textMuted }}>{rotulo}</Text>
+    </Pressable>
+  );
+}
+
+/** Categoria da conta (Pista ou Conveniência). */
+export function SetorChips({ valor, onChange }: { valor: SetorFilial | null; onChange: (s: SetorFilial) => void }) {
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+      {(Object.keys(SETOR_ROTULO) as SetorFilial[]).map(s => <Chip key={s} radio on={valor === s} rotulo={SETOR_ROTULO[s]} onPress={() => onChange(s)} />)}
+    </View>
+  );
+}
+
+/** Módulos que a conta da filial vai usar (controle de acesso feito pelo administrador). */
+export function ModulosFilialChips({ sel, onChange }: { sel: string[]; onChange: (m: string[]) => void }) {
+  const mods = useModulosDaFilial();
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+      {mods.map(m => {
+        const on = sel.includes(m.id);
+        return <Chip key={m.id} on={on} rotulo={m.curto ?? m.name} onPress={() => onChange(on ? sel.filter(x => x !== m.id) : [...sel, m.id])} />;
+      })}
+    </View>
+  );
+}
+
+export const TEXTO_REGRAS_FILIAL = 'Cada conta vê só os dados desta filial nos módulos marcados e lança (contagens, medições, aferições…). Os cadastros (tanques, tabelas, bombas e bicos, croqui) ficam com a auditoria. As contas da mesma filial veem o que as outras fazem; as contagens da auditoria não aparecem para a filial.';
+
 /**
- * Acesso da filial às Contagens (só o administrador vê):
- * - e-mail da filial: a conta desse e-mail só usa Contagens e só vê as contagens que a própria filial abrir
- *   (as contagens da auditoria não aparecem para ela);
- * - mostra como a filial conta (com leitor ou celular sem leitor): quem escolhe é a própria filial.
+ * Contas da filial (só o administrador vê). Uma filial pode ter várias (ex.: pista e conveniência), cada uma com os
+ * módulos que o administrador marcar. Mostra também como a filial conta (com leitor ou celular sem leitor).
  */
 export function AcessoFilial({ filial }: { filial: Filial }) {
   const { colors } = useContext(ThemeContext);
   const t = useMemo(() => createTypography(colors), [colors]);
-  const [email, setEmail] = useState(filial.email ?? '');
-  const [conta, setConta] = useState<ContaFilial | null | undefined>(undefined);
-  const [enviando, setEnviando] = useState(false);
+  const [contas, setContas] = useState<ContaFilial[] | undefined>(undefined);
+  const [novo, setNovo] = useState<{ email: string; setor: SetorFilial | null; modulos: string[] } | null>(null);
+  const [enviando, setEnviando] = useState<string | null>(null); // user_id (ou 'novo') em andamento
   const leitor = filial.contagem_leitor !== false;
 
   const carregar = useCallback(async () => {
-    if (!supabase) { setConta(null); return; }
-    const { data } = await supabase.from('profiles').select('user_id,email,ativo').eq('filial_id', filial.id).maybeSingle();
-    setConta((data as ContaFilial | null) ?? null);
+    if (!supabase) { setContas([]); return; }
+    const { data } = await supabase.from('profiles').select(CAMPOS_CONTA_FILIAL).eq('filial_id', filial.id).order('created_at');
+    setContas((data ?? []) as ContaFilial[]);
   }, [filial.id]);
   useEffect(() => { void carregar(); }, [carregar]);
-  useEffect(() => { setEmail(filial.email ?? ''); }, [filial.email]);
 
-  const enviar = async () => {
-    const e = email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) { notify('E-mail inválido', 'Informe o e-mail da filial.'); return; }
-    setEnviando(true);
-    const erro = await chamarUsuarios({ acao: 'acesso_filial', filial_id: filial.id, email: e });
-    setEnviando(false);
-    if (erro) { notify('Acesso não enviado', erro); return; }
+  const criar = async () => {
+    if (!novo) return;
+    const e = novo.email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) { notify('E-mail inválido', 'Informe o e-mail da conta.'); return; }
+    if (!novo.setor) { notify('Escolha a categoria', 'Pista ou Conveniência.'); return; }
+    if (!novo.modulos.length) { notify('Marque os módulos', 'Escolha ao menos um módulo para a conta.'); return; }
+    setEnviando('novo');
+    const erro = await chamarUsuarios({ acao: 'acesso_filial', filial_id: filial.id, email: e, setor: novo.setor, modulos: novo.modulos });
+    setEnviando(null);
+    if (erro) { notify('Conta não criada', erro); return; }
+    setNovo(null);
     void filiaisCol.sync();
     await carregar();
-    notify('Acesso enviado', `${e} recebeu o link para criar a senha. Com ele a filial entra só em Contagens.`);
+    notify('Acesso enviado', `${e} recebeu o link para criar a senha.`);
   };
-  const bloquear = () => confirmAction('Bloquear o acesso da filial?', 'A filial deixa de entrar no EasyAudit. As contagens já feitas continuam guardadas. Para liberar de novo, envie o acesso.', 'Bloquear', () => {
+  const reenviar = async (c: ContaFilial) => {
+    setEnviando(c.user_id);
+    const erro = await chamarUsuarios({ acao: 'acesso_filial', filial_id: filial.id, user_id: c.user_id, email: c.email });
+    setEnviando(null);
+    if (erro) { notify('Link não enviado', erro); return; }
+    void filiaisCol.sync();
+    await carregar();
+    notify(c.ativo ? 'Link enviado de novo' : 'Acesso liberado', `${c.email} recebeu o link para criar a senha.`);
+  };
+  const ajustar = async (c: ContaFilial, mud: { setor?: SetorFilial; modulos?: string[] }) => {
+    if (mud.modulos && !mud.modulos.length) { notify('Marque ao menos um módulo', 'Para tirar todo o acesso, bloqueie a conta.'); return; }
+    setContas(l => l?.map(x => x.user_id === c.user_id ? { ...x, ...(mud.setor ? { filial_setor: mud.setor } : {}), ...(mud.modulos ? { modulos: mud.modulos } : {}) } : x));
+    const erro = await chamarUsuarios({ acao: 'ajustar_filial', user_id: c.user_id, ...mud });
+    if (erro) notify('Não foi possível alterar', erro);
+    await carregar();
+  };
+  const bloquear = (c: ContaFilial) => confirmAction(`Bloquear ${c.email}?`, 'Esta conta deixa de entrar no EasyAudit. O que ela já fez continua guardado, e as outras contas da filial seguem funcionando. Para liberar de novo, use "Liberar acesso".', 'Bloquear', () => {
     void (async () => {
-      setEnviando(true);
-      const erro = await chamarUsuarios({ acao: 'bloquear_filial', filial_id: filial.id });
-      setEnviando(false);
+      setEnviando(c.user_id);
+      const erro = await chamarUsuarios({ acao: 'bloquear_filial', filial_id: filial.id, user_id: c.user_id });
+      setEnviando(null);
       if (erro) { notify('Não foi possível bloquear', erro); return; }
+      void filiaisCol.sync();
       await carregar();
     })();
   });
 
-  const situacao = conta === undefined ? null
-    : !conta ? <StatusPill label="Sem acesso" />
-    : conta.ativo ? <StatusPill label="Acesso liberado" tone="success" />
-    : <StatusPill label="Acesso bloqueado" tone="danger" />;
-  const mudou = email.trim().toLowerCase() !== (conta?.email ?? filial.email ?? '');
-
+  const ativas = contas?.filter(c => c.ativo).length ?? 0;
   return <>
-    <SectionHeader title="Acesso da filial (Contagens)" />
+    <SectionHeader title={`Contas da filial${contas?.length ? ` (${contas.length})` : ''}`} />
     <Card>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-        <Text style={[t.bodyStrong, { flex: 1 }]}>E-mail da filial</Text>
-        {situacao}
-      </View>
-      <Text style={t.caption}>Com este e-mail a filial entra só no módulo Contagens e vê só as contagens que ela mesma abrir. As contagens da auditoria não aparecem para a filial; você vê todas.</Text>
-      <Field value={email} onChangeText={setEmail} placeholder="filial@empresa.com.br" autoCapitalize="none" keyboardType="email-address" autoComplete="off" icon={EnvelopeSimpleIcon} />
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
-        <Button title={enviando ? 'Enviando…' : conta && !mudou ? 'Enviar o link de novo' : 'Enviar acesso'} icon={EnvelopeSimpleIcon} disabled={enviando} onPress={() => void enviar()} />
-        {conta?.ativo ? <Button title="Bloquear acesso" icon={LockSimpleIcon} variant="secondary" disabled={enviando} onPress={bloquear} /> : null}
-      </View>
+      <Text style={t.caption}>{TEXTO_REGRAS_FILIAL}</Text>
+      {contas === undefined ? <Text style={t.caption}>Carregando…</Text>
+        : !contas.length && !novo ? <Text style={t.body}>A filial ainda não tem conta de acesso.</Text> : null}
+
+      {contas?.map(c => (
+        <View key={c.user_id} style={{ gap: space.sm, paddingTop: space.sm, borderTopWidth: 1, borderTopColor: colors.border }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+            <EnvelopeSimpleIcon size={18} color={colors.textMuted} />
+            <Text style={[t.bodyStrong, { flex: 1 }]} numberOfLines={1}>{c.email}</Text>
+            {c.ativo ? <StatusPill label="Liberado" tone="success" /> : <StatusPill label="Bloqueado" tone="danger" />}
+          </View>
+          <Text style={t.label}>Categoria</Text>
+          <SetorChips valor={c.filial_setor} onChange={s => void ajustar(c, { setor: s })} />
+          {!c.filial_setor ? <Text style={[t.caption, { color: colors.warning }]}>Sem categoria: escolha Pista ou Conveniência.</Text> : null}
+          <Text style={t.label}>Módulos</Text>
+          <ModulosFilialChips sel={c.modulos ?? []} onChange={m => void ajustar(c, { modulos: m })} />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+            <Button title={enviando === c.user_id ? 'Enviando…' : c.ativo ? 'Enviar o link de novo' : 'Liberar acesso'} icon={EnvelopeSimpleIcon} size="sm" variant="secondary" disabled={!!enviando} onPress={() => void reenviar(c)} />
+            {c.ativo ? <Button title="Bloquear" icon={LockSimpleIcon} size="sm" variant="secondary" disabled={!!enviando} onPress={() => bloquear(c)} /> : null}
+          </View>
+        </View>
+      ))}
+
+      {novo ? (
+        <View style={{ gap: space.sm, paddingTop: space.sm, borderTopWidth: 1, borderTopColor: colors.border }}>
+          <Text style={t.bodyStrong}>Nova conta da filial</Text>
+          <Field value={novo.email} onChangeText={v => setNovo({ ...novo, email: v })} placeholder="pista.filial@empresa.com.br" autoCapitalize="none" keyboardType="email-address" autoComplete="off" icon={EnvelopeSimpleIcon} />
+          <Text style={t.label}>Categoria</Text>
+          <SetorChips valor={novo.setor} onChange={s => setNovo({ ...novo, setor: s })} />
+          <Text style={t.label}>Módulos que esta conta vai usar</Text>
+          <ModulosFilialChips sel={novo.modulos} onChange={m => setNovo({ ...novo, modulos: m })} />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+            <Button title={enviando === 'novo' ? 'Enviando…' : 'Criar conta e enviar acesso'} icon={EnvelopeSimpleIcon} disabled={!!enviando} onPress={() => void criar()} />
+            <Button title="Cancelar" variant="ghost" disabled={!!enviando} onPress={() => setNovo(null)} />
+          </View>
+        </View>
+      ) : (
+        <Button title={contas?.length ? 'Adicionar outra conta' : 'Criar conta da filial'} icon={PlusIcon} variant={contas?.length ? 'secondary' : 'primary'} style={{ alignSelf: 'flex-start' }}
+          onPress={() => setNovo({ email: '', setor: contas?.some(c => c.filial_setor === 'pista') ? 'conveniencia' : 'pista', modulos: ['coleta'] })} />
+      )}
+      {ativas > 1 ? <Text style={t.caption}>{ativas} contas ativas: cada uma vê o que as outras lançam nesta filial.</Text> : null}
 
       <View style={{ height: 1, backgroundColor: colors.border, marginVertical: space.xs }} />
       <View style={{ gap: 2 }}>

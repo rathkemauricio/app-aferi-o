@@ -5,7 +5,7 @@ import { registrarEvento } from './rastro';
 import { supabase } from './supabase';
 import { sairPresenca } from './presenca';
 import { removerPush } from './push';
-import { flushAll, isSyncEnabled, resetAll, setSomenteLeitura, syncAll } from './sync';
+import { flushAll, isSyncEnabled, resetAll, setContaDeFilial, setSomenteLeitura, syncAll } from './sync';
 
 /** Contas que já registraram a entrada nesta abertura do app. */
 const JA_ENTROU = new Set<string>();
@@ -49,8 +49,9 @@ type AuthState = {
   visitar: (empresaId: string | null, editar?: boolean) => Promise<string | null>;
   isAdmin: boolean;
   /**
-   * Conta de filial (id da filial): entra pelo e-mail da filial, só usa Contagens e só vê as contagens que a
-   * própria filial abriu. Nula nas contas da auditoria (administrador e usuários).
+   * Conta de filial (id da filial): uma filial pode ter várias (ex.: pista e conveniência). Usa os módulos que o
+   * administrador marcou, só com os dados da própria filial: lança (medições, aferições…), mas não cadastra (tanques,
+   * bombas, tabelas, croqui ficam com a auditoria). Em Contagens vê só as que a filial abriu. Nula nas contas da auditoria.
    */
   filialConta: string | null;
   /** Módulos liberados pelo administrador para esta conta (administrador acessa todos). */
@@ -156,6 +157,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setVisita(emVisita); setVisitaEdita(emVisita && podeAlterar);
     setPapel(perfil?.papel ?? null);
     setFilialConta(perfil?.filial ?? null);
+    setContaDeFilial(!!perfil?.filial); // cadastros ficam só para ler na conta de filial
     // Perfil guardado antes da versão com empresas (sem o campo): vale só a liberação da conta (uso offline continua).
     setAtivo(perfil ? perfil.ativo && (perfil.empresa === undefined || perfil.empresa?.status === 'ativa') : !!error);
     setModulos(perfil?.modulos ?? []); setNome(perfil?.nome ?? ''); setAvatar(perfil?.avatar ?? null); setEmpresa(perfil?.empresa ?? null);
@@ -189,8 +191,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return {
       ready, userEmail, userId, papel, ativo, empresa, dono, isAdmin, filialConta, modulos, nome, avatar, perfilPronto, recarregarPerfil, signOut,
       visita: visita ? empresa : null, visitaEdita, visitar,
-      // Conta de filial: só Contagens.
-      podeAcessar: (m: string) => doPlano(m) && (filialConta ? m === 'coleta' : isAdmin || modulos.includes(m)),
+      // Conta de filial: os módulos marcados pelo administrador (a Agenda fica com a auditoria).
+      podeAcessar: (m: string) => doPlano(m) && (filialConta ? m !== 'agenda' && modulos.includes(m) : isAdmin || modulos.includes(m)),
     };
   }, [ready, userEmail, userId, papel, ativo, empresa, dono, visita, visitaEdita, visitar, filialConta, modulos, nome, avatar, perfilPronto, recarregarPerfil, signOut]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

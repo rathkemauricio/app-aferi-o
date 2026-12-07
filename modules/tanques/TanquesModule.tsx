@@ -4,7 +4,7 @@ import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'reac
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useUsuarioLogado } from '../../lib/auth';
 import { useAtividade } from '../../lib/presenca';
-import { ehSomenteLeitura } from '../../lib/sync';
+import { ehContaDeFilial, ehSomenteLeitura } from '../../lib/sync';
 import { docsCol } from '../../lib/data';
 import type { Combustivel } from '../../lib/combustiveis';
 import { imprimirHtml, rotuloFilial } from '../../lib/util';
@@ -244,9 +244,12 @@ function MedicaoTela({ m, filialNome, combustiveis, nomeComb, corComb, voltar, a
   const mudarMetragem = (l: LinhaTanque, cm: number | null) => mudarLinha(l.id, comTabela(l, cm, tabelaDoTanque(tabelas, l.tanque)));
   /** Troca a tabela do tanque e recalcula os litros pela altura já medida. */
   const escolherTabela = (l: LinhaTanque, tab: TabelaArqueacao | null) => {
-    vincularTanque(tabelas, l.tanque, tab?.id ?? null);
     // O tanque passa a fazer parte do cadastro da filial (próximas medições já vêm com ele e com a tabela).
-    garantirTanque(cadastro, m.filial_id, l.tanque, l.combustivel);
+    // Conta de filial não mexe no cadastro: a tabela escolhida vale só para esta medição.
+    if (!ehContaDeFilial()) {
+      vincularTanque(tabelas, l.tanque, tab?.id ?? null);
+      garantirTanque(cadastro, m.filial_id, l.tanque, l.combustivel);
+    }
     if (tab && l.metragem !== null) mudarLinha(l.id, comTabela(l, l.metragem, tab));
     else if (!tab && l.litrosTabela) mudarLinha(l.id, { litrosTabela: undefined });
   };

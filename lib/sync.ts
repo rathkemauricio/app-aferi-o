@@ -40,6 +40,11 @@ type Options = {
   filter?: (q: any) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
   /** Tabela sem coluna deleted_at (ex.: service_records): não envia esse campo. */
   softDelete?: boolean;
+  /**
+   * Cadastro da auditoria (tanques, tabelas, bombas, croqui, modelos…): a conta de filial só lê. As gravações dela
+   * são ignoradas aqui (o banco também barra), para nada ficar preso na fila de envio do aparelho.
+   */
+  cadastro?: boolean;
 };
 
 const PAGE = 1000;
@@ -272,7 +277,7 @@ export class Collection<T extends SyncRow> {
   /* ---------- Escrita local ---------- */
   private clean(item: T): T { return this.opts.softDelete === false ? item : ({ ...item, deleted_at: null } as T); }
   put(item: T) {
-    if (bloqueado()) return;
+    if (bloqueado(this.opts.cadastro)) return;
     const clean = this.clean(item);
     this.items.set(item.id, clean);
     this.outbox.set(item.id, clean);
@@ -280,13 +285,13 @@ export class Collection<T extends SyncRow> {
     this.gravarDepois([item.id]); this.emit(); this.scheduleFlush();
   }
   putMany(list: T[]) {
-    if (bloqueado()) return;
+    if (bloqueado(this.opts.cadastro)) return;
     list.forEach(item => { const clean = this.clean(item); this.items.set(item.id, clean); this.outbox.set(item.id, clean); });
     this.listaSuja = true;
     this.gravarDepois(list.map(i => i.id)); this.emit(); this.scheduleFlush();
   }
   remove(id: string) {
-    if (bloqueado()) return;
+    if (bloqueado(this.opts.cadastro)) return;
     const cur = this.items.get(id);
     if (!cur) return;
     this.items.delete(id);
@@ -402,9 +407,17 @@ export function setSomenteLeitura(on: boolean) { somenteLeitura = on; }
 /** Mensagem mostrada quando algo tenta gravar no modo só leitura (definida pelo layout, que tem os avisos). */
 export function setAvisoSomenteLeitura(aviso: (() => void) | null) { aoBloquear = aviso; }
 export const ehSomenteLeitura = () => somenteLeitura;
-function bloqueado() {
-  if (!somenteLeitura) return false;
-  if (Date.now() - ultimoAviso > 4000) { ultimoAviso = Date.now(); aoBloquear?.(); }
+/** Conta de filial: os cadastros (coleções com `cadastro`) ficam só para ler. */
+let contaDeFilial = false;
+let aoBloquearCadastro: (() => void) | null = null;
+export function setContaDeFilial(on: boolean) { contaDeFilial = on; }
+export const ehContaDeFilial = () => contaDeFilial;
+export function setAvisoCadastro(aviso: (() => void) | null) { aoBloquearCadastro = aviso; }
+function bloqueado(cadastro?: boolean) {
+  const porVisita = somenteLeitura;
+  const porFilial = !porVisita && contaDeFilial && !!cadastro;
+  if (!porVisita && !porFilial) return false;
+  if (Date.now() - ultimoAviso > 4000) { ultimoAviso = Date.now(); (porVisita ? aoBloquear : aoBloquearCadastro)?.(); }
   return true;
 }
 

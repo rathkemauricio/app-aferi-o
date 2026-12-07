@@ -10,10 +10,10 @@ import { filialPorNumero, hojeISO, numeroDe, rotuloFilial, uid } from '../../lib
 import { type Atividade, calcProxima, CRITS, type Evidencia, type Notas, type Pontuacao, risco, riscoDe, type Tarefa, type Unidade, type Visita } from './model';
 
 /* ---------- Coleções (sincronizadas, funcionam sem internet) ---------- */
-export const unidadesCol = new Collection<Unidade>({ table: 'rm_unidades', storageKey: 'nevoeiro.riscos.unidades.v1' });
-export const pontuacoesCol = new Collection<Pontuacao>({ table: 'rm_pontuacoes', storageKey: 'nevoeiro.riscos.pontuacoes.v1' });
+export const unidadesCol = new Collection<Unidade>({ table: 'rm_unidades', cadastro: true, storageKey: 'nevoeiro.riscos.unidades.v1' });
+export const pontuacoesCol = new Collection<Pontuacao>({ table: 'rm_pontuacoes', cadastro: true, storageKey: 'nevoeiro.riscos.pontuacoes.v1' });
 export const atividadesCol = new Collection<Atividade>({ table: 'rm_atividades', storageKey: 'nevoeiro.riscos.atividades.v1' });
-export const visitasCol = new Collection<Visita>({ table: 'rm_visitas', storageKey: 'nevoeiro.riscos.visitas.v1' });
+export const visitasCol = new Collection<Visita>({ table: 'rm_visitas', cadastro: true, storageKey: 'nevoeiro.riscos.visitas.v1' });
 export const syncRiscos = () => Promise.all([unidadesCol.sync(), pontuacoesCol.sync(), atividadesCol.sync(), visitasCol.sync()]);
 
 /* ---------- Unidades = filiais do cadastro (com áreas opcionais) ---------- */

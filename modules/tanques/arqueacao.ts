@@ -22,7 +22,7 @@ export type TabelaArqueacao = SyncRow & {
   arquivo: string;
 };
 
-export const tabelasCol = new Collection<TabelaArqueacao>({ table: 'tq_tabelas', storageKey: 'nevoeiro.tanques.tabelas.v1' });
+export const tabelasCol = new Collection<TabelaArqueacao>({ table: 'tq_tabelas', cadastro: true, storageKey: 'nevoeiro.tanques.tabelas.v1' });
 
 const norm = (t: string) => t.trim().toLowerCase();
 /** Tabelas da filial, em ordem de nome. */

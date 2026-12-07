@@ -12,9 +12,9 @@ import { type BaseBarras, type Classe, type ClasseCategoria, type Coleta, type C
 export const inventariosCol = new Collection<Inventario>({ table: 'ce_inventarios', storageKey: 'nevoeiro.coleta.inventarios.v1' });
 export const contagensCol = new Collection<Contagem>({ table: 'ce_contagens', storageKey: 'nevoeiro.coleta.contagens.v1' });
 /** Situação da base de códigos de barra de cada filial (gravada só pela Edge Function). */
-export const basesCol = new Collection<BaseBarras>({ table: 'ce_bases', storageKey: 'nevoeiro.coleta.bases.v1' });
+export const basesCol = new Collection<BaseBarras>({ table: 'ce_bases', cadastro: true, storageKey: 'nevoeiro.coleta.bases.v1' });
 /** Pista × Conveniência de cada categoria, escolhida pelo usuário (vale para a rede e os próximos inventários). */
-export const classesCol = new Collection<ClasseCategoria>({ table: 'ce_classes', storageKey: 'nevoeiro.coleta.classes.v1' });
+export const classesCol = new Collection<ClasseCategoria>({ table: 'ce_classes', cadastro: true, storageKey: 'nevoeiro.coleta.classes.v1' });
 
 /** Classificação escolhida de cada categoria (nome → classe). */
 export function useClassesEscolhidas() {

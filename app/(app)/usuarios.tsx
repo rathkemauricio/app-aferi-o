@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { CAMPOS_CONTA_FILIAL, type ContaFilial, ModulosFilialChips, SETOR_ROTULO, type SetorFilial, SetorChips, TEXTO_REGRAS_FILIAL } from '../../components/AcessoFilial';
 import { Avatar } from '../../components/Avatar';
 import { useAuth } from '../../lib/auth';
 import { useFiliais } from '../../lib/data';
@@ -38,7 +39,7 @@ export default function UsuariosScreen() {
   const [criando, setCriando] = useState(false);
   const [edicao, setEdicao] = useState<{ p: Perfil; nome: string; email: string; senha: string } | null>(null);
   const [salvandoEdicao, setSalvandoEdicao] = useState(false);
-  const [contasFilial, setContasFilial] = useState<{ user_id: string; email: string; ativo: boolean; filial_id: string }[]>([]);
+  const [contasFilial, setContasFilial] = useState<ContaFilial[]>([]);
   const [planos, setPlanos] = useState<{ id: string; nome: string; limite_contas: number; modulos: string[] }[]>([]);
   const [buscaFilial, setBuscaFilial] = useState('');
   useEffect(() => {
@@ -49,7 +50,7 @@ export default function UsuariosScreen() {
   const carregar = useCallback(async () => {
     if (!supabase) return;
     const { data, error } = await supabase.from('profiles').select('user_id,email,nome,avatar,papel,ativo,modulos,created_at').is('filial_id', null).order('created_at'); // contas de filial: lista própria
-    void supabase.from('profiles').select('user_id,email,ativo,filial_id').not('filial_id', 'is', null).then(({ data: f }) => setContasFilial((f ?? []) as typeof contasFilial));
+    void supabase.from('profiles').select(CAMPOS_CONTA_FILIAL).not('filial_id', 'is', null).order('created_at').then(({ data: f }) => setContasFilial((f ?? []) as typeof contasFilial));
     // Pedidos de quem quer entrar na rede (o banco só mostra os da própria empresa ao administrador).
     void supabase.from('pedidos_acesso').select('id,user_id,email,nome,created_at').eq('status', 'pendente').order('created_at')
       .then(({ data: pd }) => setPedidos((pd ?? []) as PedidoAcesso[]));
@@ -132,13 +133,15 @@ export default function UsuariosScreen() {
     if (!emailValido(email)) { notify('E-mail inválido', 'Confira o e-mail digitado.'); return; }
     if (novo.tipo === 'filial') {
       if (!novo.filialId) { notify('Escolha a filial', 'A conta da filial fica presa a uma filial.'); return; }
+      if (!novo.setor) { notify('Escolha a categoria', 'Pista ou Conveniência.'); return; }
+      if (!novo.modulosFilial.length) { notify('Marque os módulos', 'Escolha ao menos um módulo para a conta da filial.'); return; }
       setCriando(true);
-      const r = await chamarUsuarios({ acao: 'acesso_filial', filial_id: novo.filialId, email });
+      const r = await chamarUsuarios({ acao: 'acesso_filial', filial_id: novo.filialId, email, setor: novo.setor, modulos: novo.modulosFilial });
       setCriando(false);
       if (!r.ok) { notify('Conta não criada', r.erro); return; }
       const f = filiais.find(x => x.id === novo.filialId);
       setNovo(null); void carregar();
-      notify('Acesso da filial criado', `${email} recebeu o link para criar a senha. A filial ${f ? `${f.codigo} · ${f.nome}` : ''} entra só em Contagens.`);
+      notify('Acesso da filial criado', `${email} recebeu o link para criar a senha. A conta vê só os dados da filial ${f ? `${f.codigo} · ${f.nome}` : ''}.`);
       return;
     }
     if (!novo.nome.trim()) { notify('Informe o nome', novo.tipo === 'empresa' ? 'Nome de quem vai administrar a empresa.' : 'O nome aparece nos registros e relatórios de quem fez cada atividade.'); return; }
@@ -349,14 +352,14 @@ export default function UsuariosScreen() {
                       <StorefrontIcon size={20} color={colors.textMuted} />
                       <View style={{ flex: 1 }}>
                         <Text style={t.bodyStrong} numberOfLines={1}>{f ? `${f.codigo} · ${f.nome}` : 'Filial'}</Text>
-                        <Text style={t.caption} numberOfLines={1}>{cf.email} · só Contagens</Text>
+                        <Text style={t.caption} numberOfLines={1}>{cf.email}{cf.filial_setor ? ` · ${SETOR_ROTULO[cf.filial_setor]}` : ''} · {(cf.modulos ?? []).map(m => MODULES.find(x => x.id === m)?.curto ?? MODULES.find(x => x.id === m)?.name ?? m).join(', ') || 'sem módulos'}</Text>
                       </View>
                       <StatusPill label={cf.ativo ? 'Liberado' : 'Bloqueado'} tone={cf.ativo ? 'success' : 'danger'} />
                     </Pressable>
                   );
                 })}
               </Card>
-              <Text style={t.caption}>Toque na filial para trocar o e-mail, reenviar o link ou bloquear o acesso.</Text>
+              <Text style={t.caption}>Toque na filial para ver as contas dela, adicionar outra, mudar categoria e módulos, reenviar o link ou bloquear.</Text>
             </> : null}
 
             {bloqueados.length ? <>
@@ -388,7 +391,7 @@ export default function UsuariosScreen() {
         const tituloBotao = criando ? 'Criando…' : novo.tipo === 'empresa' ? 'Criar empresa e enviar convite' : novo.tipo === 'filial' ? 'Criar acesso da filial' : novo.entrega === 'senha' ? 'Criar conta' : 'Enviar convite';
         const tipos: { id: NovoUsuario['tipo']; rotulo: string; sub: string; Icone: typeof UserCircleIcon }[] = [
           { id: 'pessoa', rotulo: 'Pessoa', sub: 'Auditor, gerente, equipe', Icone: UserCircleIcon },
-          { id: 'filial', rotulo: 'Filial', sub: 'Só Contagens da filial', Icone: StorefrontIcon },
+          { id: 'filial', rotulo: 'Filial', sub: 'Pista ou conveniência, só a filial', Icone: StorefrontIcon },
           ...(dono ? [{ id: 'empresa' as const, rotulo: 'Empresa', sub: 'Cliente novo, já liberado', Icone: BuildingsIcon }] : []),
         ];
         const filiaisBusca = filiais.filter(f => `${f.codigo} ${f.nome} ${f.cidade}`.toLowerCase().includes(buscaFilial.toLowerCase())).slice(0, 30);
@@ -418,13 +421,13 @@ export default function UsuariosScreen() {
               <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled">
                 {filiaisBusca.map((f, i) => {
                   const on = novo.filialId === f.id;
-                  const ja = contasFilial.find(cf => cf.filial_id === f.id);
+                  const ja = contasFilial.filter(cf => cf.filial_id === f.id && cf.ativo).length;
                   return (
-                    <Pressable key={f.id} accessibilityRole="radio" accessibilityState={{ selected: on }} onPress={() => setNovo({ ...novo, filialId: f.id, email: novo.email || f.email || '' })}
+                    <Pressable key={f.id} accessibilityRole="radio" accessibilityState={{ selected: on }} onPress={() => setNovo({ ...novo, filialId: f.id, setor: novo.setor ?? (contasFilial.some(cf => cf.filial_id === f.id && cf.filial_setor === 'pista') ? 'conveniencia' : 'pista') })}
                       style={[{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: on ? colors.accentSoft : colors.surface }, i > 0 && { borderTopWidth: 1, borderTopColor: colors.border }]}>
                       <StorefrontIcon size={18} color={on ? colors.accentText : colors.textMuted} />
                       <Text style={[t.body, { flex: 1, color: on ? colors.accentText : colors.text }]} numberOfLines={1}>{f.codigo} · {f.nome}</Text>
-                      {ja ? <Text style={t.caption}>já tem acesso</Text> : null}
+                      {ja ? <Text style={t.caption}>{ja === 1 ? '1 conta' : `${ja} contas`}</Text> : null}
                       {on ? <CheckIcon size={16} color={colors.accentText} weight="bold" /> : null}
                     </Pressable>
                   );
@@ -432,8 +435,12 @@ export default function UsuariosScreen() {
                 {!filiaisBusca.length ? <Text style={[t.caption, { padding: 12 }]}>Nenhuma filial encontrada.</Text> : null}
               </ScrollView>
             </View>
-            <Field label="E-mail da filial (login)" value={novo.email} onChangeText={v => setNovo({ ...novo, email: v })} placeholder="filial@empresa.com.br" keyboardType="email-address" autoCapitalize="none" autoComplete="off" />
-            <Text style={t.caption}>A conta da filial usa só o módulo Contagens e vê só as contagens que ela abrir. Ela recebe o link para criar a senha. Se a filial já tiver acesso, o e-mail é trocado e o link vai de novo.</Text>
+            <Field label="E-mail da conta (login)" value={novo.email} onChangeText={v => setNovo({ ...novo, email: v })} placeholder="pista.filial@empresa.com.br" keyboardType="email-address" autoCapitalize="none" autoComplete="off" />
+            <Text style={t.label}>Categoria</Text>
+            <SetorChips valor={novo.setor} onChange={v => setNovo({ ...novo, setor: v })} />
+            <Text style={t.label}>Módulos que esta conta vai usar</Text>
+            <ModulosFilialChips sel={novo.modulosFilial} onChange={m => setNovo({ ...novo, modulosFilial: m })} />
+            <Text style={t.caption}>{TEXTO_REGRAS_FILIAL} Uma filial pode ter várias contas (ex.: uma da pista e uma da conveniência). A conta recebe o link para criar a senha.</Text>
           </> : null}
 
           {novo.tipo === 'empresa' ? <>
@@ -497,9 +504,9 @@ type NovoUsuario = {
   tipo: 'pessoa' | 'filial' | 'empresa'; nome: string; email: string; senha: string; papel: 'usuario' | 'admin'; modulos: string[];
   /** Pessoa: convite por e-mail (a pessoa cria a senha) ou senha definida agora. */
   entrega: 'convite' | 'senha';
-  filialId: string; empresaNome: string; planoId: string; limite: string; modulosEmpresa: string[];
+  filialId: string; setor: SetorFilial | null; modulosFilial: string[]; empresaNome: string; planoId: string; limite: string; modulosEmpresa: string[];
 };
-const NOVO_VAZIO: NovoUsuario = { tipo: 'pessoa', nome: '', email: '', senha: '', papel: 'usuario', modulos: [], entrega: 'convite', filialId: '', empresaNome: '', planoId: '', limite: '', modulosEmpresa: [] };
+const NOVO_VAZIO: NovoUsuario = { tipo: 'pessoa', nome: '', email: '', senha: '', papel: 'usuario', modulos: [], entrega: 'convite', filialId: '', setor: null, modulosFilial: ['coleta'], empresaNome: '', planoId: '', limite: '', modulosEmpresa: [] };
 
 /** Senha inicial fácil de ditar: sem letras parecidas (l, I, O, 0). */
 function gerarSenha() {
