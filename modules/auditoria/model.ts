@@ -199,6 +199,12 @@ export function contar(itens: ItemAuditoria[]): Contagem {
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] ?? c));
 
 /** Relatório da auditoria. `fotoUrl` converte o caminho salvo da foto num endereço que o PDF consegue carregar. */
+/** Título do PDF da auditoria (e nome do arquivo): o cabeçalho impresso, com a filial e a data do topo. */
+export const tituloAuditoria = (filial: string, data: string) => {
+  const p = String(data ?? '').slice(0, 10).split('-');
+  return `Relatório de Auditoria · ${filial} · ${p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : data}`;
+};
+
 export function relatorioHtml(a: Auditoria, filial: string, fotoUrl: (caminho: string) => string | undefined, marca: { nome: string; logo: string | null }) {
   const c = contar(a.itens);
   const cat = catalogoDa(a);

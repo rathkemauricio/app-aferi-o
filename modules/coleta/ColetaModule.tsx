@@ -21,13 +21,13 @@ import { useVoltarSemBotao } from '../../ui/voltar';
 import {
   bateBusca, categoriasDe, categoriasDoArquivo, podeSobra, rotuloSemSaldo, normalizar, progressoPorCategoria, type ClasseContagem, type Contagem, concluida, detalheContagem, type LinhaDetalhe, porCategoria, escopo, finalizarRodada, fmtQ, type Inventario, itensDaRodada, motivo, type Produto,
   percentualContagem, percentualGeral, proximoCodigo, quantidades, rotuloInv, podeReabrirRodada, reabrirRodada, relatorio, resultadoCsv, resumoRodada, type Rodada, ROTULO_CLASSE, ROTULO_RODADA,
-  rodadaAtual, situacaoNaRodada, type StatusRodada, textoReaberturas, uid, ultimaRodadaComItens, alternarPausa, fmtDuracao, inicioContagem, pausaAberta, tempoPausado, type ResumoInventario, resumoDoInventario,
+  rodadaAtual, situacaoNaRodada, type StatusRodada, textoReaberturas, uid, ultimaRodadaComItens, alternarPausa, fmtDuracao, inicioContagem, pausaAberta, tempoPausado, type ResumoInventario, resumoDoInventario, comSobraCaixa, valorSobraCaixa,
 } from './model';
 import {
   apagarCopiaLocal, associarEan, basesCol, escolherClasse, useClassesEscolhidas, carregarErp, limparCopiasAntigas, salvarNoServidor, coletasDe, contagensCol, enviarResultadoErp, escolherArquivoErp, gravarBarras, idDispositivo, indiceLeitura, itensDoCodigo, inventariosCol, registrarLeitura, statusErp, useColeta, useColetas, useProdutos,
 } from './store';
 import { lerPdfBarras } from './barras';
-import { htmlDivergencias, htmlDoInventario, type LinhaDivergente } from './impressao';
+import { htmlDivergencias, htmlDoInventario, type LinhaDivergente, tituloDoInventario } from './impressao';
 import { COR_SITUACAO, copiarParaEmail, corAcuracia, relatorioEmail } from './email';
 import { Deslizavel } from '../tempos/Deslizavel';
 import { aoReiniciarContagens } from '../../lib/ganchosTutorial';
@@ -1274,8 +1274,9 @@ function Detalhamento({ ct, produtos, q, inv, filial }: { ct: Contagem; produtos
       ...d.faltas.map(l => ({ ...l, situacao: 'Falta' })), ...d.sobras.map(l => ({ ...l, situacao: 'Sobra' })), ...d.naoColetados.map(l => ({ ...l, situacao: 'Não coletado' })),
     ];
     const sub = `${filial}${ct.cega ? ' · Contagem cega' : ''}${inv.origem === 'filial' ? ' · Contagem aberta pela filial' : ''}${inv.criado_por_nome ? ` · Aberto por ${inv.criado_por_nome}` : ''} · Inventário ${rotuloInv(inv)} · Saldo do Petros de ${dataHora(inv.saldo_em ?? inv.erp_em)} · ${textoTempo(ct, inv, Date.now(), true)} · Emitido em ${new Date().toLocaleString('pt-BR')}${usuario ? ` · Responsável: ${usuario}` : ''}`;
-    const html = htmlDivergencias({ titulo: `Itens divergentes · ${ct.nome}`, sub, divergentes, nota: 'Vale a última quantidade coletada de cada item; item não coletado entra como falta.' });
-    try { await imprimirHtml(html, `Divergências ${ct.nome}`, true); } catch (e) { notify('Não foi possível gerar o PDF', e instanceof Error ? e.message : ''); }
+    const titulo = `Itens divergentes · ${ct.nome} · ${rotuloInv(inv)}`;
+    const html = htmlDivergencias({ titulo, sub, divergentes, nota: 'Vale a última quantidade coletada de cada item; item não coletado entra como falta.' });
+    try { await imprimirHtml(html, titulo, true); } catch (e) { notify('Não foi possível gerar o PDF', e instanceof Error ? e.message : ''); }
   };
   return (
     <FlatList
@@ -2144,6 +2145,50 @@ function FinalizarRodada({ c: ct, inv, r, nav }: { c: Contagem; inv: Inventario;
   );
 }
 
+/**
+ * Sobras de caixa autorizadas pelo(a) responsável: o valor é descontado das faltas no resultado final em R$ (tela, PDF,
+ * e-mail e módulo Inventários). Fica gravado no inventário (vale para todas as contagens dele).
+ */
+function SobraCaixaCartao({ inv, rel, usuario, podeEditar }: { inv: Inventario; rel: ReturnType<typeof relatorio>; usuario: string; podeEditar: boolean }) {
+  const c = useCores();
+  // Só a auditoria lança (a conta da filial só vê: ela não pode abater as próprias faltas).
+  const leitura = ehSomenteLeitura() || !podeEditar;
+  const atual = inv.sobra_caixa;
+  const [quem, setQuem] = useState(atual?.autorizado_por ?? '');
+  const [valor, setValor] = useState(atual?.valor ? String(atual.valor).replace('.', ',') : '');
+  useEffect(() => { setQuem(inv.sobra_caixa?.autorizado_por ?? ''); setValor(inv.sobra_caixa?.valor ? String(inv.sobra_caixa.valor).replace('.', ',') : ''); }, [inv.sobra_caixa]);
+  const lido = Number(valor.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0;
+  const mudou = quem.trim() !== (atual?.autorizado_por ?? '') || Math.round(lido * 100) !== Math.round((atual?.valor ?? 0) * 100);
+  const salvar = () => {
+    if (lido > 0 && !quem.trim()) { notify('Informe quem autorizou', 'Escreva o nome de quem autorizou as sobras de caixa.'); return; }
+    inventariosCol.put({ ...inv, sobra_caixa: lido > 0 ? { autorizado_por: quem.trim(), valor: Math.round(lido * 100) / 100, lancado_por: usuario || null, em: new Date().toISOString() } : null });
+    notify(lido > 0 ? 'Sobras de caixa gravadas' : 'Sobras de caixa retiradas', lido > 0 ? 'O valor foi descontado do resultado (tela, PDF e Inventários).' : '');
+  };
+  const v = valorSobraCaixa(inv);
+  const linha = (rot: string, x: number) => (
+    <View key={rot} style={[k.linha, { paddingVertical: 2 }]}>
+      <Text style={[k.cTxt, { color: c.text, flex: 1 }]}>{rot}</Text>
+      <Text style={[k.relNum, k.b, { color: x < 0 ? c.danger : c.text }]}>{brl(x)}</Text>
+    </View>
+  );
+  return (
+    <Cartao>
+      <Text style={[k.cTit, { color: c.text }]}>Sobras de caixa autorizadas</Text>
+      <Text style={[k.cap, { color: c.textMuted }]}>O valor autorizado é descontado das faltas: resultado final = resultado + sobras de caixa. Sai no PDF e no e-mail como "Sobras de caixa autorizadas pelo(a) ___ R$: ___".</Text>
+      <View style={[k.linha, { flexWrap: 'wrap', alignItems: 'flex-end' }]}>
+        <View style={{ flexGrow: 2, flexBasis: 200 }}><Field label="Autorizadas pelo(a)" value={quem} onChangeText={setQuem} placeholder="Nome de quem autorizou" editable={!leitura} /></View>
+        <View style={{ flexGrow: 1, flexBasis: 120 }}><Field label="R$" value={valor} onChangeText={setValor} placeholder="0,00" keyboardType="decimal-pad" editable={!leitura} /></View>
+      </View>
+      {!leitura && mudou ? <Pressable accessibilityRole="button" onPress={salvar} style={[k.linha, k.acaoMini, { borderColor: P.acao, backgroundColor: P.acao, alignSelf: 'flex-start' }]}><FloppyDiskIcon size={16} color={P.acaoTxt} /><Text style={[k.b, { color: P.acaoTxt }]}>Gravar sobras de caixa</Text></Pressable> : null}
+      {v ? <View style={{ gap: 2, paddingTop: 6, borderTopWidth: 1, borderTopColor: c.border }}>
+        {rel.temCusto ? linha('Resultado final R$ (custo)', comSobraCaixa(rel.custo.resultado, inv)) : null}
+        {rel.temVenda ? linha('Resultado final R$ (venda)', comSobraCaixa(rel.venda.resultado, inv)) : null}
+        {atual?.lancado_por ? <Text style={[k.cap, { color: c.textMuted }]}>Lançado por {atual.lancado_por}{atual.em ? ` em ${new Date(atual.em).toLocaleString('pt-BR')}` : ''}.</Text> : null}
+      </View> : null}
+    </Cartao>
+  );
+}
+
 /* =====================================================================
    Relatório do inventário
    ===================================================================== */
@@ -2193,7 +2238,7 @@ function Relatorio({ inv, dados, nav, divergentes, contagem: soDela }: { inv: In
     // Mesmo formato do módulo Inventários: resumo, categorias, contagens e, numa folha separada no fim, o
     // detalhamento item a item das faltas e sobras — que também pode ser impresso sozinho.
     const html = htmlDoInventario({ inv, filialNome: filial, usuario, produtos, contagens: dados.contagens, coletas: col.list, contagem: soDela, soDivergencias });
-    try { await imprimirHtml(html, soDivergencias ? `Divergências ${rotuloInv(inv)}` : `Inventário ${rotuloInv(inv)}`, true); } catch (e) { notify('Não foi possível gerar o PDF', e instanceof Error ? e.message : ''); }
+    try { await imprimirHtml(html, tituloDoInventario(inv, soDela, soDivergencias), true); } catch (e) { notify('Não foi possível gerar o PDF', e instanceof Error ? e.message : ''); }
   };
 
   return (
@@ -2258,6 +2303,7 @@ function Relatorio({ inv, dados, nav, divergentes, contagem: soDela }: { inv: In
               ));
             })()}
           </Cartao>
+          {!soDela && (!filialConta || valorSobraCaixa(inv)) ? <SobraCaixaCartao inv={inv} rel={rel} usuario={usuario} podeEditar={!filialConta} /> : null}
           {(() => {
             const cats = porCategoria(rel.linhas).categorias.filter(x => x.sistema > 0 || x.contagem > 0);
             if (!cats.length) return null;

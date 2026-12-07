@@ -20,7 +20,7 @@ import { createTypography, pageMaxWidth, radius, space, ThemeContext, type Theme
 import { BotaoVoltar } from '../../ui/voltar';
 import {
   type Auditoria, type Catalogo, catalogo, catalogoDa, contar, CORES_STATUS, dataBR, dataValida, ESCOPO_PADRAO, hoje, type ItemAuditoria, itensDoModelo, MODELO_PADRAO, type ModeloChecklist, type RelatorioFinal, relatorioHtml, setorDoItem, type StatusDef,
-  type StatusReq, tituloCurto, uid,
+  type StatusReq, tituloAuditoria, tituloCurto, uid,
 } from './model';
 import { Deslizavel } from '../tempos/Deslizavel';
 import { ModoCartoes } from './ModoCartoes';
@@ -355,7 +355,7 @@ function AuditoriaTela({ auditoria, filiais, sincronizado, onVoltar }: { auditor
     return relatorioHtml(atual, filial, p => links2[p], marca);
   };
   const exportarPdf = async (caminho?: string) => {
-    try { await imprimirHtml(await gerarHtml(caminho), `Auditoria ${filial.split(' · ')[0]} ${dataBR(cab.data)}`); }
+    try { await imprimirHtml(await gerarHtml(caminho), tituloAuditoria(filial, cab.data)); }
     catch (e) { notify('Erro ao gerar o relatório', e instanceof Error ? e.message : 'Não foi possível criar o PDF desta auditoria.'); }
   };
 
@@ -515,7 +515,7 @@ function AuditoriaTela({ auditoria, filiais, sincronizado, onVoltar }: { auditor
   );
 
   const email = emailAberto
-    ? <EmailRelatorio titulo={`Relatório de auditoria: ${filial} (${dataBR(cab.data)})`} arquivo={`auditoria-${filial.split(' · ')[0]}-${cab.data}`} gerarHtml={() => gerarHtml()} onClose={() => setEmailAberto(false)} />
+    ? <EmailRelatorio titulo={`Relatório de auditoria: ${filial} (${dataBR(cab.data)})`} arquivo={tituloAuditoria(filial, cab.data)} gerarHtml={() => gerarHtml()} onClose={() => setEmailAberto(false)} />
     : null;
 
   /* ---------- Concluída: lista (resumo) ou visualização completa, ambas só leitura ---------- */

@@ -35,7 +35,7 @@ export default function DestaqueTab({ d }: { d: DadosRiscos }) {
   const evo = reais.filter(x => x.m.delta !== null && x.m.delta > 0).sort((a, b) => (b.m.delta ?? 0) - (a.m.delta ?? 0))[0];
   const nomeU = (id: string) => d.unidades.find(u => u.id === id)?.nome ?? 'Unidade removida';
   const lancadas = [...d.pontuacoes].sort((a, b) => b.periodo.localeCompare(a.periodo) || nomeU(a.unidade_id).localeCompare(nomeU(b.unidade_id), 'pt-BR', { numeric: true }));
-  const imprimir = async () => { try { await imprimirHtml(rankingHtml(dados, marca), 'Ranking Filial Destaque'); } catch (e) { notify('Não foi possível gerar o PDF', e instanceof Error ? e.message : ''); } };
+  const imprimir = async () => { try { await imprimirHtml(rankingHtml(dados, marca), `Programa Filial Destaque · Ranking ${new Date().toLocaleDateString('pt-BR')}`); } catch (e) { notify('Não foi possível gerar o PDF', e instanceof Error ? e.message : ''); } };
   const abrirCertificado = (x: LinhaRanking) => {
     const lv = nivelCertificado(x);
     if (!lv.ok) { notify('Certificado', lv.motivo); return; }
@@ -338,7 +338,7 @@ function CertificadoSheet({ x, onClose }: { x: LinhaRanking; onClose: () => void
   });
   const emitir = async () => {
     setGerando(true);
-    try { await imprimirHtml(certificadoHtml(v, marca), `Certificado ${v.unidade}`, true); onClose(); }
+    try { await imprimirHtml(certificadoHtml(v, marca), `Certificado de Reconhecimento · Programa Filial Destaque · ${v.unidade}`, true); onClose(); }
     catch (e) { notify('Não foi possível gerar o certificado', e instanceof Error ? e.message : ''); } finally { setGerando(false); }
   };
   return (

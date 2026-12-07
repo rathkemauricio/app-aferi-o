@@ -11,6 +11,7 @@ export const ArrowLeftIcon: Icon = require('phosphor-react-native/src/icons/Arro
 export const CaretRightIcon: Icon = require('phosphor-react-native/src/icons/CaretRight').CaretRightIcon;
 export const CheckIcon: Icon = require('phosphor-react-native/src/icons/Check').CheckIcon;
 export const CheckCircleIcon: Icon = require('phosphor-react-native/src/icons/CheckCircle').CheckCircleIcon;
+export const CircleIcon: Icon = require('phosphor-react-native/src/icons/Circle').CircleIcon;
 export const ClipboardTextIcon: Icon = require('phosphor-react-native/src/icons/ClipboardText').ClipboardTextIcon;
 export const ClockCounterClockwiseIcon: Icon = require('phosphor-react-native/src/icons/ClockCounterClockwise').ClockCounterClockwiseIcon;
 export const CloudCheckIcon: Icon = require('phosphor-react-native/src/icons/CloudCheck').CloudCheckIcon;

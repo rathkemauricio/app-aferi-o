@@ -1,7 +1,7 @@
 import { Platform, Share } from 'react-native';
 import { dataBR, esc } from '../../lib/util';
 import { registrarEvento } from '../../lib/rastro';
-import { type Consolidado, fmtQ, type Inventario, type LinhaRelatorio, porCategoria, type relatorio } from './model';
+import { comSobraCaixa, type Consolidado, fmtQ, type Inventario, type LinhaRelatorio, porCategoria, type relatorio, valorSobraCaixa } from './model';
 
 // Relatório de final de contagem para colar no e-mail. O HTML usa só tabelas e estilos na linha (sem <style>, SVG
 // nem imagens): é o que Gmail, Outlook e o Mail do celular mantêm ao colar. Os gráficos são barras feitas de
@@ -110,6 +110,12 @@ export function relatorioEmail(o: EntradaEmail) {
   const difs = top.length ? tabela(`<tr>${th('Código')}${th('Produto')}${th('Sistema', true)}${th('Contado', true)}${th('Dif.', true)}${rel.temCusto ? th('R$ custo', true) : ''}</tr>`
     + top.map(l => `<tr>${td(esc(l.produto.codigo), false, `color:${SUAVE}`)}${td(esc(l.produto.nome))}${td(fmtQ(l.produto.saldo), true)}${td(fmtQ(l.qtd), true)}${td(`<b>${sinal(l.diferenca)}</b>`, true, `color:${l.diferenca < 0 ? COR_SITUACAO.faltas : COR_SITUACAO.sobras}`)}${rel.temCusto ? td(l.difCusto === null ? '—' : brl(l.difCusto), true) : ''}</tr>`).join('')) : '';
 
+  // Sobras de caixa autorizadas: abatidas das faltas no resultado final (só no relatório geral do inventário).
+  const vCaixa = o.soDela ? 0 : valorSobraCaixa(inv);
+  const quemCaixa = inv.sobra_caixa?.autorizado_por?.trim() || '—';
+  const finais = [rel.temCusto ? `custo ${brl(comSobraCaixa(rel.custo.resultado, inv))}` : '', rel.temVenda ? `venda ${brl(comSobraCaixa(rel.venda.resultado, inv))}` : ''].filter(Boolean).join(' · ');
+  const caixa = vCaixa ? `<div style="${FONTE};font-size:14px;color:${TEXTO};padding:4px 0">Sobras de caixa autorizadas pelo(a) <b>${esc(quemCaixa)}</b> R$: <b>${esc(brl(vCaixa).replace(/^R\$\s?/, ''))}</b></div>${finais ? `<div style="${FONTE};font-size:14px;color:${TEXTO};padding:2px 0">Resultado final (com as sobras de caixa descontadas das faltas): <b>${esc(finais)}</b></div>` : ''}` : '';
+
   const tempos = o.tempos.length ? o.tempos.map(x => `<div style="${FONTE};font-size:13px;color:${TEXTO};padding:2px 0">${o.tempos.length > 1 ? `<b>${esc(x.nome)}</b>: ` : ''}${esc(x.texto)}</div>`).join('') : '';
 
   const html = `<div style="${FONTE};color:${TEXTO};max-width:680px">
@@ -120,6 +126,7 @@ ${linhaTd(kpis)}
 ${o.geral ? `<tr><td style="${FONTE};font-size:13px;color:${SUAVE};padding:6px 4px 0">Percentual geral dos itens com saldo: <b style="color:${TEXTO}">${fmtQ(Math.round(o.geral.pct * 1000) / 10)}%</b> · ${o.geral.coletados.toLocaleString('pt-BR')} de ${o.geral.itens.toLocaleString('pt-BR')} itens coletados</td></tr>` : ''}
 ${titulo2('Situação dos itens')}${linhaTd(graficoSituacaoHtml(rel))}
 ${rel.temCusto || rel.temVenda ? `${titulo2('Faltas e sobras em R$')}${linhaTd(graficoValoresHtml(rel))}` : ''}
+${caixa ? `${titulo2('Sobras de caixa e resultado final')}${linhaTd(caixa)}` : ''}
 ${titulo2('Acurácia por categoria')}${linhaTd(graficoCategoriasHtml(t.categorias))}
 ${porContagem ? `${titulo2(o.soDela ? 'Resultado da contagem' : 'Resultado por contagem')}${linhaTd(porContagem)}` : ''}
 ${difs ? `${titulo2(`Maiores diferenças (${top.length} de ${(rel.divergentes + rel.naoEncontrados).toLocaleString('pt-BR')})`)}${linhaTd(difs)}` : ''}
@@ -134,6 +141,7 @@ ${tempos ? `${titulo2('Início e pausas')}${linhaTd(tempos)}` : ''}
   if (o.geral) L.push(`Percentual geral dos itens com saldo: ${fmtQ(Math.round(o.geral.pct * 1000) / 10)}% (${o.geral.coletados.toLocaleString('pt-BR')} de ${o.geral.itens.toLocaleString('pt-BR')} itens)`);
   if (rel.temCusto) L.push(`R$ a custo: faltas ${brl(Math.abs(rel.custo.faltas))} · sobras ${brl(Math.abs(rel.custo.sobras))} · resultado ${brl(rel.custo.resultado)}`);
   if (rel.temVenda) L.push(`R$ a venda: faltas ${brl(Math.abs(rel.venda.faltas))} · sobras ${brl(Math.abs(rel.venda.sobras))} · resultado ${brl(rel.venda.resultado)}`);
+  if (vCaixa) { L.push(`Sobras de caixa autorizadas pelo(a) ${quemCaixa} R$: ${brl(vCaixa).replace(/^R\$\s?/, '')}`); if (finais) L.push(`Resultado final (com as sobras de caixa descontadas das faltas): ${finais}`); }
   L.push('', 'Acurácia por categoria:');
   t.categorias.filter(c => c.sistema > 0 || c.contagem > 0).forEach(c => L.push(`- ${c.nome || 'Sem categoria'}: ${pctTxt(c.acuracia)} (resultado ${sinal(c.resultado)} un.)`));
   if (top.length) { L.push('', 'Maiores diferenças:'); top.forEach(l => L.push(`- ${l.produto.codigo} ${l.produto.nome}: ${sinal(l.diferenca)}${l.difCusto !== null ? ` (${brl(l.difCusto)})` : ''}`)); }

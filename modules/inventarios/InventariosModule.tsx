@@ -16,7 +16,7 @@ import { Button, Card, ChoiceChips, confirmAction, EmptyState, Field, IconButton
 import { createTypography, pageMaxWidth, radius, space, ThemeContext, type ThemeColors } from '../../ui/theme';
 import { Carregando } from '../../ui/carregando';
 import { BotaoVoltar } from '../../ui/voltar';
-import { htmlDoInventario } from '../coleta/impressao';
+import { htmlDoInventario, tituloDoInventario } from '../coleta/impressao';
 import { carregarProdutos, coletasDe, contagensCol, inventariosCol as coletaInvCol } from '../coleta/store';
 import { type Categoria, type Inventario, inventariosCol, num, sincronizarInventarios, type Unidade, useCategorias, useInventarios } from './store';
 
@@ -245,10 +245,11 @@ function ListaInventarios({ unidade, filiais, todos, onVoltar, onAbrir }: { unid
               <View style={s.metricas}>
                 <Metrica label="Falta R$ (custo)" valor={fmtMoeda(r.faltas_rs)} tom={num(r.faltas_rs) ? 'ruim' : undefined} />
                 <Metrica label="Sobra R$ (custo)" valor={fmtMoeda(r.sobras_rs)} />
-                <Metrica label="Resultado R$" valor={fmtMoeda(r.resultado_rs)} tom={tomDe(num(r.resultado_rs))} />
+                <Metrica label={r.sobra_caixa_rs ? 'Resultado final R$' : 'Resultado R$'} valor={fmtMoeda(r.resultado_rs)} tom={tomDe(num(r.resultado_rs))} />
                 <Metrica label="Acurácia" valor={r.acuracia === null ? '—' : `${fmtNum(r.acuracia)}%`} />
                 <Metrica label="Eficiência" valor={r.eficiencia === null ? '—' : `${fmtNum(r.eficiencia)}%`} />
               </View>
+              {r.sobra_caixa_rs ? <Text style={t.caption}>Sobras de caixa autorizadas pelo(a) {r.sobra_caixa_por || '—'} R$: {fmtNum(r.sobra_caixa_rs, 2, 2)} · descontadas das faltas (resultado antes: {fmtMoeda(r.resultado_antes_caixa_rs)}).</Text> : null}
             </Card>
           </Pressable>
         )}
@@ -391,7 +392,7 @@ function DetalheContagem({ inv, unidade, onVoltar }: { inv: Inventario; unidade:
       const col = coletasDe(original.id);
       await Promise.all([col.sync().catch(() => undefined), contagensCol.sync().catch(() => undefined)]);
       const produtos = await carregarProdutos(original);
-      await imprimirHtml(htmlDoInventario({ inv: original, filialNome: unidade.nome, usuario, produtos, contagens: contagensCol.list(), coletas: col.list() }), `Inventário ${original.codigo}`, true);
+      await imprimirHtml(htmlDoInventario({ inv: original, filialNome: unidade.nome, usuario, produtos, contagens: contagensCol.list(), coletas: col.list() }), tituloDoInventario(original), true);
     } catch (e) {
       notify('Não foi possível gerar o relatório', e instanceof Error ? e.message : 'Confira a internet e tente de novo.');
     } finally { setGerando(false); }
@@ -436,6 +437,13 @@ function DetalheContagem({ inv, unidade, onVoltar }: { inv: Inventario; unidade:
           <Metrica label="Falta de produtos" valor={qtd(inv, inv.faltas)} />
           <Metrica label="Resultado" valor={qtd(inv, inv.resultado)} tom={inv.sem_quantidades ? undefined : tomDe(num(inv.resultado))} />
         </View>
+        {inv.sobra_caixa_rs ? (
+          <View style={s.metricas}>
+            <Metrica label="Resultado R$ (custo)" valor={fmtMoeda(inv.resultado_antes_caixa_rs)} tom={tomDe(num(inv.resultado_antes_caixa_rs))} />
+            <Metrica label={`Sobras de caixa (${inv.sobra_caixa_por || '—'})`} valor={fmtMoeda(inv.sobra_caixa_rs)} tom="bom" />
+            <Metrica label="Resultado final R$" valor={fmtMoeda(inv.resultado_rs)} tom={tomDe(num(inv.resultado_rs))} />
+          </View>
+        ) : null}
         <Text style={t.caption}>{cats.length ? `${cats.length} categoria(s), do resultado gravado ao finalizar o inventário em Contagens. Para mudar, reabra o inventário lá.` : ''}</Text>
       </View>}
       ListEmptyComponent={<EmptyState icon={ArchiveIcon} title="Resultado por categoria no relatório"

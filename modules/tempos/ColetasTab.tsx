@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { useUsuarioLogado } from '../../lib/auth';
 import { useIdentidade } from '../../lib/identidade';
 import { imprimirHtml } from '../../lib/util';
-import { relatorioTemposHtml } from './relatorio';
+import { relatorioTemposHtml, tituloTempos } from './relatorio';
 import { OpcoesImpressao } from './OpcoesImpressao';
 import type { OpcoesRelatorio } from './relatorio';
 
@@ -173,7 +173,7 @@ export function FilialScreen({ data, nav, filialId }: { data: TmData; nav: Nav; 
     ? { rotuloAbrir: 'Continuar cronômetro', onAbrir: () => { nav.push({ name: 'coleta', coletaId: v.coleta }); nav.push({ name: 'atendimento', coletaId: v.coleta, atendimentoId: v.id }); } }
     : { rotuloAbrir: 'Abrir a coleta', onAbrir: () => nav.push({ name: 'coleta', coletaId: v.coleta }) });
   const gerarPdf = async (o: OpcoesRelatorio) => {
-    try { await imprimirHtml(relatorioTemposHtml(data, { filialId, setor: '', demanda: '' }, marca, usuario, { ...(await ultimaAnaliseDaFilial(filialId)), opcoes: o }), `Tempos e Movimentos ${filial.nome}`); }
+    try { await imprimirHtml(relatorioTemposHtml(data, { filialId, setor: '', demanda: '' }, marca, usuario, { ...(await ultimaAnaliseDaFilial(filialId)), opcoes: o }), tituloTempos(data, filialId)); }
     catch (e) { notify('PDF não gerado', e instanceof Error ? e.message : 'Tente de novo.'); }
   };
   return <>

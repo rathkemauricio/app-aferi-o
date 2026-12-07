@@ -21,6 +21,8 @@ export type Evento = SyncRow & {
   origem: 'app' | 'google';
   google_id: string | null;
   google_pendente: boolean;
+  /** Marcado como concluído (tarefa feita: ex.: mandar o e-mail). Só no app: não vai ao Google Agenda. */
+  concluido_em?: string | null;
 };
 
 export const eventosCol = new Collection<Evento>({ table: 'agenda_eventos', storageKey: 'nevoeiro.agenda.eventos.v1' });
@@ -51,6 +53,16 @@ export function useAgenda() {
 }
 
 export function salvarEvento(ev: Evento) { eventosCol.put({ ...ev, google_pendente: true }); }
+/** Marca ou desmarca como concluído (não reenvia ao Google: a marcação é só da agenda do app). */
+export function alternarConcluido(ev: Evento) { eventosCol.put({ ...ev, concluido_em: ev.concluido_em ? null : new Date().toISOString() }); }
+
+/* ---------- Semana (segunda a domingo) ---------- */
+/** Segunda-feira da semana do dia (AAAA-MM-DD). */
+export function inicioSemana(iso: string) { const d = dataDe(iso); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return isoDe(d); }
+/** Os 7 dias da semana do dia, de segunda a domingo. */
+export const diasDaSemana = (iso: string) => { const ini = dataDe(inicioSemana(iso)); return Array.from({ length: 7 }, (_, i) => { const d = new Date(ini); d.setDate(ini.getDate() + i); return isoDe(d); }); };
+/** Sexta-feira: a agenda abre com o resumo da semana. */
+export const ehSexta = (iso: string) => dataDe(iso).getDay() === 5;
 /** Exclusão lógica; o Google recebe a remoção na próxima sincronização. */
 export function excluirEvento(ev: Evento) { eventosCol.put({ ...ev, google_pendente: true, deleted_at: new Date().toISOString() }); }
 

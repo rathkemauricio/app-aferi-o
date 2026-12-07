@@ -1,6 +1,6 @@
 import { dataBR, esc } from '../../lib/util';
 import { graficoCategoriasHtml, graficoSituacaoHtml } from './email';
-import { type Coleta, type Consolidado, type Contagem, fmtDuracao, fmtQ, inicioContagem, type Inventario, percentualGeral, porCategoria, type Produto, relatorio, rotuloInv, tempoPausado, textoReaberturas } from './model';
+import { type Coleta, comSobraCaixa, type Consolidado, type Contagem, fmtDuracao, fmtQ, inicioContagem, type Inventario, percentualGeral, porCategoria, type Produto, relatorio, rotuloInv, tempoPausado, textoReaberturas, valorSobraCaixa } from './model';
 
 // Impressão (PDF) do inventário e das contagens — o mesmo documento no painel web e no app.
 // Letras maiores que as do relatório antigo (os itens saíam pequenos demais) e o detalhamento das faltas e
@@ -49,6 +49,9 @@ tr{page-break-inside:avoid;break-inside:avoid}
 .nota{color:#4a5263;font-size:11px;margin-top:10px}
 .graf{display:grid;grid-template-columns:1fr 1.4fr;gap:18px;align-items:start;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .graf th{background:none;color:#4a5263}.graf td{border-bottom:0}
+.cx{border:1.5px solid ${NAVY};border-radius:6px;padding:9px 12px;margin-top:8px;font-size:13px;line-height:1.9}
+.cx .campo{display:inline-block;min-width:200px;border-bottom:1px solid #1b2230;font-weight:700;padding:0 4px}
+.cx .valor{min-width:110px}
 `;
 
 const pagina = (titulo: string, corpo: string) =>
@@ -100,6 +103,8 @@ export function htmlRelatorioInventario(o: {
   divergentes: LinhaDivergente[];
   /** Gráficos (situação dos itens e acurácia por categoria), em tabelas coloridas. */
   graficos?: string;
+  /** Sobras de caixa autorizadas e o resultado final (só no relatório geral do inventário). */
+  caixa?: string;
 }) {
   const pct = (v: number | null) => (v === null ? '—' : `${fmtQ(v)}%`);
   const rs = (v: number, tem: boolean) => (tem ? brl(v) : '—');
@@ -110,6 +115,7 @@ export function htmlRelatorioInventario(o: {
   return pagina(o.titulo, `
 <h1>${esc(o.titulo)}</h1><div class="sub">${esc(o.sub)}</div>
 <h2>Resumo</h2>${grade(o.resumo)}
+${o.caixa ?? ''}
 ${o.graficos ?? ''}
 <h2>Resultado por categoria</h2><table class="cat"><thead><tr><th>Categoria</th><th class="n">Itens</th><th class="n">Sistema</th><th class="n">Contagem</th><th class="n">Falta</th><th class="n">Sobra</th><th class="n">Resultado</th><th class="n">Falta R$ custo</th><th class="n">Sobra R$ custo</th><th class="n">Result. R$ custo</th><th class="n">Falta R$ venda</th><th class="n">Sobra R$ venda</th><th class="n">Result. R$ venda</th><th class="n">Acurácia</th><th class="n">Eficiência</th></tr></thead><tbody>${o.categorias.map(x => linhaCat(x)).join('')}${linhaCat(o.total, true)}</tbody></table>
 <h2>${esc(o.tituloContagens)}</h2><table><thead><tr><th>Contagem</th>${comTempo ? '<th>Início</th><th>Tempo pausado</th>' : ''}${comReab ? '<th>Reaberturas</th>' : ''}<th class="n">Itens</th><th class="n">Sistema</th><th class="n">Contado</th><th class="n">Percentual</th><th class="n">Corretos</th><th class="n">Divergentes</th><th class="n">Não encontrados</th></tr></thead><tbody>${contagens}</tbody></table>
@@ -124,6 +130,34 @@ export function htmlDivergencias(o: { titulo: string; sub: string; divergentes: 
 ${grade(resumoDivergencias(o.divergentes))}
 <h2>${esc(tituloDetalhe(o.divergentes))}</h2>${tabelaDivergencias(o.divergentes)}
 ${o.nota ? `<p class="nota">${esc(o.nota)}</p>` : ''}`);
+}
+
+/**
+ * Sobras de caixa autorizadas (linha de formulário: sem lançamento sai em branco para preencher à mão) e o resultado
+ * final em R$, com o valor abatido das faltas: resultado final = resultado + sobras de caixa autorizadas.
+ */
+function blocoSobraCaixa(inv: Inventario, t: Consolidado) {
+  const v = valorSobraCaixa(inv);
+  const quem = inv.sobra_caixa?.autorizado_por?.trim() ?? '';
+  const branco = '&nbsp;';
+  const fin = (x: number, tem: boolean) => (!tem ? '—' : v ? brl(comSobraCaixa(x, inv)) : 'R$ ____________');
+  const linhas: Metrica[] = [
+    ['Resultado R$ (custo)', t.temCusto ? brl(t.custo.resultado) : '—', cor(t.custo.resultado).trim()],
+    ['Sobras de caixa autorizadas', v ? brl(v) : 'R$ ____________', v ? 'pos' : ''],
+    ['Resultado final R$ (custo)', fin(t.custo.resultado, t.temCusto), v && t.temCusto ? cor(comSobraCaixa(t.custo.resultado, inv)).trim() : ''],
+    ['Resultado R$ (venda)', t.temVenda ? brl(t.venda.resultado) : '—', cor(t.venda.resultado).trim()],
+    ['Resultado final R$ (venda)', fin(t.venda.resultado, t.temVenda), v && t.temVenda ? cor(comSobraCaixa(t.venda.resultado, inv)).trim() : ''],
+  ];
+  return `<h2>Sobras de caixa e resultado final</h2>
+<div class="cx">Sobras de caixa autorizadas pelo(a) <span class="campo">${quem ? esc(quem) : branco}</span> R$: <span class="campo valor">${v ? esc(brl(v).replace(/^R\$\s?/, '')) : branco}</span></div>
+<div style="margin-top:6px">${grade(linhas)}</div>
+<p class="nota">Resultado final = resultado do inventário + sobras de caixa autorizadas (o valor autorizado é descontado das faltas).${inv.sobra_caixa?.lancado_por ? ` Lançado no EasyAudit por ${esc(inv.sobra_caixa.lancado_por)}${inv.sobra_caixa.em ? ` em ${esc(new Date(inv.sobra_caixa.em).toLocaleString('pt-BR'))}` : ''}.` : ''}</p>`;
+}
+
+/** Título impresso no topo do PDF do inventário (e nome do arquivo): completo ou só das divergências. */
+export function tituloDoInventario(inv: Inventario, soDela?: Pick<Contagem, 'nome' | 'cega'>, soDivergencias = false) {
+  if (soDivergencias) return `Itens divergentes · ${soDela ? soDela.nome : 'inventário'} · ${rotuloInv(inv)}`;
+  return `${soDela ? `Relatório da contagem ${soDela.nome}${soDela.cega ? ' (contagem cega)' : ''}` : 'Relatório do inventário'} · ${rotuloInv(inv)}`;
 }
 
 const dataHora = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
@@ -151,10 +185,10 @@ export function htmlDoInventario(o: {
   const rs = (v: number, tem: boolean) => (tem ? brl(v) : '—');
   const corT = (v: number) => cor(v).trim();
   const t = cons.total;
-  const titulo = `${soDela ? `Relatório da contagem ${soDela.nome}${soDela.cega ? ' (contagem cega)' : ''}` : 'Relatório do inventário'} · ${rotuloInv(inv)}`;
+  const titulo = tituloDoInventario(inv, soDela);
   const sub = `${o.filialNome}${inv.origem === 'filial' ? ' · Contagem aberta pela filial' : ''}${inv.criado_por_nome ? ` · Aberto por ${inv.criado_por_nome}` : ''} · ${inv.tipo === 'completo' ? 'Completo' : 'Parcial'} · Saldo do Petros de ${dataHora(inv.saldo_em ?? inv.erp_em)} · ${enc ? `Finalizado em ${dataBR(inv.encerrado_em)}` : 'Em andamento (parcial)'} · Emitido em ${new Date().toLocaleString('pt-BR')}${o.usuario ? ` · Responsável: ${o.usuario}` : ''}`;
   const divergentes: LinhaDivergente[] = problemas.map(l => ({ ...l, situacao: l.status === 'divergente' ? (l.diferenca < 0 ? 'Falta' : 'Sobra') : 'Não encontrado', contagem: l.contagem }));
-  if (o.soDivergencias) return htmlDivergencias({ titulo: `Itens divergentes · ${soDela ? soDela.nome : 'inventário'} · ${rotuloInv(inv)}`, sub, divergentes });
+  if (o.soDivergencias) return htmlDivergencias({ titulo: tituloDoInventario(inv, soDela, true), sub, divergentes });
   return htmlRelatorioInventario({
     titulo, sub,
     resumo: [
@@ -172,6 +206,7 @@ export function htmlDoInventario(o: {
       return { ...p, nome: `${p.contagem.nome}${p.contagem.cega ? ' (contagem cega)' : ''}`, inicio: dataHora(inicioContagem(inv)), pausado: n ? `${fmtDuracao(tempoPausado(p.contagem, fim))}${n > 1 ? ` (${n} pausas)` : ''}` : 'sem pausas', reaberturas: textoReaberturas(p.contagem) };
     }),
     divergentes,
+    caixa: soDela ? undefined : blocoSobraCaixa(inv, t),
     graficos: `<div class="graf"><div><h2>Situação dos itens</h2>${graficoSituacaoHtml(rel)}</div><div><h2>Acurácia por categoria</h2>${graficoCategoriasHtml(cons.categorias)}</div></div>`,
   });
 }

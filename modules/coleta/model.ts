@@ -42,7 +42,18 @@ export type Inventario = SyncRow & {
   /** Quem abriu o inventário e quando (o banco grava; não muda depois). */
   criado_por_nome?: string | null;
   criado_em?: string | null;
+  /** Sobras de caixa autorizadas: o valor é abatido das faltas no resultado final em R$ (custo e venda). */
+  sobra_caixa?: SobraCaixa | null;
 };
+/** Sobras de caixa autorizadas pelo(a) responsável, com o valor e quem lançou no app. */
+export type SobraCaixa = { autorizado_por: string; valor: number; lancado_por?: string | null; em?: string | null };
+/** Valor das sobras de caixa autorizadas (0 sem lançamento). */
+export const valorSobraCaixa = (inv: Pick<Inventario, 'sobra_caixa'>) => {
+  const v = Number(inv.sobra_caixa?.valor ?? 0);
+  return Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : 0;
+};
+/** Resultado em R$ depois de abater as sobras de caixa autorizadas (resultado negativo = falta). */
+export const comSobraCaixa = (resultado: number, inv: Pick<Inventario, 'sobra_caixa'>) => Math.round((resultado + valorSobraCaixa(inv)) * 100) / 100;
 /** Base fixa de códigos de barra da filial (id = filial_id). Os itens ficam no servidor (ce_barras). */
 export type BaseBarras = SyncRow & { arquivo: string; itens: number; eans: number; importado_em: string | null };
 export type Contagem = SyncRow & {

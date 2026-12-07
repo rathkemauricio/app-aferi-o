@@ -1,3 +1,4 @@
+import { File, Paths } from 'expo-file-system';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
@@ -114,14 +115,44 @@ async function imprimirNaWeb(html: string, titulo: string, paisagem: boolean) {
   win.print();
 }
 
-/** Imprime / gera o PDF de um HTML: diálogo de impressão no navegador, PDF A4 compartilhado no celular. */
+/**
+ * Nome do arquivo do PDF: o mesmo título impresso no topo do relatório (pedido do usuário, 07/12/2026), só sem os
+ * caracteres que os sistemas não aceitam em nome de arquivo (/ \ : * ? " < > |). Datas 07/12/2026 viram 07-12-2026.
+ */
+export function nomeDoArquivo(titulo: string) {
+  const limpo = String(titulo ?? '').replace(/[\u0000-\u001f]/g, '').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').replace(/^[\s.-]+|[\s.]+$/g, '');
+  return limpo.slice(0, 120).trim() || 'Relatório';
+}
+
+/** O <title> do documento passa a ser o título do relatório (a web usa como nome do PDF salvo). */
+function comTitulo(html: string, titulo: string) {
+  const tag = `<title>${esc(titulo)}</title>`;
+  if (/<title[^>]*>[\s\S]*?<\/title>/i.test(html)) return html.replace(/<title[^>]*>[\s\S]*?<\/title>/i, tag);
+  return /<head[^>]*>/i.test(html) ? html.replace(/<head([^>]*)>/i, `<head$1>${tag}`) : html;
+}
+
+/**
+ * Imprime / gera o PDF de um HTML: diálogo de impressão no navegador, PDF A4 compartilhado no celular.
+ * `titulo` = o título impresso no topo do PDF: vira o nome do arquivo (na web e no celular).
+ */
 export async function imprimirHtml(bruto: string, titulo: string, paisagem = false) {
-  registrarEvento('exportou PDF', titulo); // rastreabilidade: quem gerou qual relatório
-  const html = normalizarImpressao(bruto, paisagem);
-  if (Platform.OS === 'web') { await imprimirNaWeb(html, titulo, paisagem); return; }
+  const nome = nomeDoArquivo(titulo);
+  registrarEvento('exportou PDF', nome); // rastreabilidade: quem gerou qual relatório
+  const html = normalizarImpressao(comTitulo(bruto, nome), paisagem);
+  if (Platform.OS === 'web') { await imprimirNaWeb(html, nome, paisagem); return; }
   const file = await Print.printToFileAsync({ html, margins: { left: 0, right: 0, top: 0, bottom: 0 }, ...(paisagem ? A4.paisagem : A4.retrato) });
   if (!(await Sharing.isAvailableAsync())) throw new Error('O PDF foi gerado, mas este aparelho não oferece compartilhamento de arquivos.');
-  await Sharing.shareAsync(file.uri, { mimeType: 'application/pdf', dialogTitle: titulo, UTI: 'com.adobe.pdf' });
+  await Sharing.shareAsync(renomearPdf(file.uri, nome), { mimeType: 'application/pdf', dialogTitle: nome, UTI: 'com.adobe.pdf' });
+}
+
+/** O expo-print salva com um nome aleatório: copia para "<título>.pdf" (no cache) antes de compartilhar. */
+function renomearPdf(uri: string, nome: string) {
+  try {
+    const destino = new File(Paths.cache, `${nome}.pdf`);
+    if (destino.exists) destino.delete();
+    new File(uri).move(destino);
+    return destino.uri;
+  } catch { return uri; } // sem renomear, o PDF sai mesmo assim
 }
 
 /** PDF A4 em base64 (só no app; na web devolve undefined e o relatório vai no corpo do e-mail). */

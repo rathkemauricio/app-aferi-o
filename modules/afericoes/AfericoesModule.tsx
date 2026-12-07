@@ -11,7 +11,7 @@ import { useRouter } from 'expo-router';
 import { useAuth, useUsuarioLogado } from '../../lib/auth';
 import { useAtividade } from '../../lib/presenca';
 import { combustiveisAtivos, useCombustiveis } from '../../lib/combustiveis';
-import { auditReportHtml } from './relatorio';
+import { auditReportHtml, tituloAfericao } from './relatorio';
 import { afericoesCol } from './registros';
 import { Deslizavel } from '../tempos/Deslizavel';
 import { faixa, Roleta } from './Roleta';
@@ -414,7 +414,7 @@ export default function AfericoesModule() {
     } catch { notify('Backup inválido', 'Cole um backup JSON exportado pelo aplicativo.'); }
   };
   const exportPdf = async (audit: Audit) => {
-    try { await imprimirHtml(auditReportHtml(audit), `Aferição ${audit.branchCode} ${dateLabel(audit.date)}`, true); } // A4 paisagem
+    try { await imprimirHtml(auditReportHtml(audit), tituloAfericao(audit), true); } // A4 paisagem
     catch (e) { notify('Erro ao gerar PDF', e instanceof Error ? e.message : 'Não foi possível criar o relatório desta aferição.'); }
   };
   const emailsDigitados = separarEmails(emailPara);
@@ -433,7 +433,7 @@ export default function AfericoesModule() {
         titulo: `Relatório de aferição: ${audit.branchName} #${audit.branchCode} (${dateLabel(audit.date)})`,
         html,
         pdf_base64: pdf,
-        nome_arquivo: `afericao-${audit.branchCode}-${audit.date}`,
+        nome_arquivo: tituloAfericao(audit), // o mesmo título impresso no PDF
       });
       if (!r.ok) { notify('E-mail não enviado', r.erro); return; }
       notify('Relatório enviado', `Enviado para ${emailsDigitados.join(', ')}.`);

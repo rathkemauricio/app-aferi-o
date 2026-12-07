@@ -4,15 +4,16 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import {
-  ArrowLeftIcon, CalendarBlankIcon, CalendarDotsIcon, CaretRightIcon, CheckIcon, CloudCheckIcon, CloudSlashIcon, DeviceMobileIcon, GoogleLogoIcon,
+  ArrowLeftIcon, CalendarBlankIcon, CalendarCheckIcon, CalendarDotsIcon, CaretRightIcon, CheckCircleIcon, CheckIcon, CircleIcon, CloudCheckIcon, CloudSlashIcon, DeviceMobileIcon, GoogleLogoIcon,
   MagnifyingGlassIcon, PlusIcon, ResetIcon, StorefrontIcon, TrashIcon, XIcon,
 } from '../../ui/icons';
 import { Button, Card, ChoiceChips, confirmAction, EmptyState, Field, IconButton, MarcaModulo, notify, SectionHeader, Sheet, StatusPill } from '../../ui/kit';
 import { createTypography, pageMaxWidth, radius, space, ThemeContext, type ThemeColors } from '../../ui/theme';
 import { BotaoVoltar } from '../../ui/voltar';
 import {
-  dataDe, dataValida, diaLongo, type Evento, excluirEvento, hojeIso, horaValida, horario, isoDe, MESES, ocorreEm, salvarEvento, SEMANA, uid, useAgenda, useGoogleAgenda,
+  alternarConcluido, dataDe, dataValida, diaLongo, ehSexta, type Evento, excluirEvento, hojeIso, horaValida, horario, isoDe, MESES, ocorreEm, salvarEvento, SEMANA, uid, useAgenda, useGoogleAgenda,
 } from './store';
+import { ResumoSemana } from './ResumoSemana';
 import { FiltroFilial, RealizadoNoDia, useRealizados } from './Realizados';
 
 const dataHora = (iso: string | null) => (iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
@@ -31,6 +32,12 @@ export default function AgendaModule() {
   /** Filial do "Realizado neste dia" ('' = todas). */
   const [filialRealizado, setFilialRealizado] = useState('');
   const realizados = useRealizados(filiais, filialRealizado);
+  /** Resumo da semana: abre sozinho às sextas; nos outros dias, pelo botão. */
+  const [resumo, setResumo] = useState(() => ehSexta(hojeIso()));
+  const novaTarefa = (titulo: string, data: string) => {
+    salvarEvento({ id: uid(), titulo, descricao: '', local: '', data, data_fim: null, hora_inicio: null, hora_fim: null, filial_id: null, origem: 'app', google_id: null, google_pendente: true, concluido_em: null });
+    g.agendarEnvio();
+  };
 
   const voltar = () => { if (router.canGoBack()) router.back(); else router.replace('/'); };
   const nomeFilial = (id: string | null) => { const f = id ? filiais.find(x => x.id === id) : undefined; return f ? `${f.codigo} · ${f.nome}` : ''; };
@@ -47,7 +54,7 @@ export default function AgendaModule() {
     : eventos.filter(e => ocorreEm(e, dia));
   const proximos = eventos.filter(e => (e.data_fim ?? e.data) >= hojeIso() && !ocorreEm(e, dia)).slice(0, 5);
 
-  const novo = () => setEditando({ id: uid(), titulo: '', descricao: '', local: '', data: dia, data_fim: null, hora_inicio: '08:00', hora_fim: '09:00', filial_id: null, origem: 'app', google_id: null, google_pendente: true });
+  const novo = () => setEditando({ id: uid(), titulo: '', descricao: '', local: '', data: dia, data_fim: null, hora_inicio: '08:00', hora_fim: '09:00', filial_id: null, origem: 'app', google_id: null, google_pendente: true, concluido_em: null });
   const irMes = (n: number) => setMes(m => new Date(m.getFullYear(), m.getMonth() + n, 1));
   const irHoje = () => { const h = new Date(); setMes(new Date(h.getFullYear(), h.getMonth(), 1)); setDia(hojeIso()); };
 
@@ -84,8 +91,11 @@ export default function AgendaModule() {
   const linhaEvento = (e: Evento) => (
     <Pressable key={e.id} accessibilityRole="button" onPress={() => setEditando(e)} style={({ pressed }) => [s.evento, pressed && { opacity: 0.75 }]}>
       <View style={[s.barra, { backgroundColor: e.origem === 'google' ? '#1a73e8' : colors.accent }]} />
+      <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: !!e.concluido_em }} accessibilityLabel={`${e.concluido_em ? 'Desmarcar' : 'Marcar'} como concluído`} hitSlop={8} onPress={() => alternarConcluido(e)}>
+        {e.concluido_em ? <CheckCircleIcon size={24} color={colors.success} weight="fill" /> : <CircleIcon size={24} color={colors.textMuted} />}
+      </Pressable>
       <View style={s.flex}>
-        <Text style={t.bodyStrong} numberOfLines={1}>{e.titulo || '(sem título)'}</Text>
+        <Text style={[t.bodyStrong, !!e.concluido_em && { textDecorationLine: 'line-through', color: colors.textMuted }]} numberOfLines={1}>{e.titulo || '(sem título)'}</Text>
         <Text style={t.caption} numberOfLines={1}>
           {q || !ocorreEm(e, dia) ? `${dataDe(e.data).toLocaleDateString('pt-BR')} · ` : ''}{horario(e)}{e.local ? ` · ${e.local}` : ''}{e.filial_id ? ` · ${nomeFilial(e.filial_id)}` : ''}
         </Text>
@@ -109,6 +119,10 @@ export default function AgendaModule() {
       {!loaded ? <View style={s.flex} /> : (
         <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
           {cartaoGoogle}
+          {resumo
+            ? <ResumoSemana dia={dia} eventos={eventos} realizados={realizados.porDia} nomeFilial={nomeFilial} onAbrir={setEditando}
+                onConcluir={alternarConcluido} onNovaTarefa={novaTarefa} onFechar={() => setResumo(false)} />
+            : <Button title={ehSexta(hojeIso()) ? 'Resumo da semana (sexta-feira)' : 'Resumo da semana'} icon={CalendarCheckIcon} variant="secondary" size="sm" style={{ alignSelf: 'flex-start' }} onPress={() => setResumo(true)} />}
           <Card>
             <View style={s.row}>
               <IconButton icon={ArrowLeftIcon} label="Mês anterior" onPress={() => irMes(-1)} />
@@ -219,6 +233,7 @@ function EventoForm({ evento, filiais, onClose, onSalvar, onExcluir }: {
         </View> : null}
       </>}
       <Field label="Descrição" value={e.descricao} onChangeText={v => set({ descricao: v })} multiline style={{ minHeight: 72 }} placeholder="Pauta, observações…" />
+      {existe ? <ChoiceChips value={e.concluido_em ? 'Concluído' : 'Pendente'} options={['Pendente', 'Concluído']} toneFor={v => (v === 'Concluído' ? 'success' : 'warning')} onChange={v => set({ concluido_em: v === 'Concluído' ? e.concluido_em ?? new Date().toISOString() : null })} /> : null}
       {e.origem === 'google' ? <Text style={t.caption}>Evento criado no Google Agenda. As alterações feitas aqui voltam para lá.</Text> : null}
     </Sheet>
   );

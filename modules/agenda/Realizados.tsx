@@ -9,14 +9,15 @@ import { BarcodeIcon, CaretDownIcon, CheckIcon, ClipboardTextIcon, GasPumpIcon, 
 import { Card, Field, ListRow, notify, Sheet } from '../../ui/kit';
 import { createTypography, radius, space, ThemeContext, type Tint } from '../../ui/theme';
 import { afericoesCol } from '../afericoes/registros';
-import { auditReportHtml } from '../afericoes/relatorio';
+import { auditReportHtml, tituloAfericao } from '../afericoes/relatorio';
 import { auditoriasCol, lerRelatorio } from '../auditoria/store';
-import { htmlDoInventario } from '../coleta/impressao';
+import { tituloAuditoria } from '../auditoria/model';
+import { htmlDoInventario, tituloDoInventario } from '../coleta/impressao';
 import { carregarProdutos, coletasDe, contagensCol, inventariosCol } from '../coleta/store';
 import { resumo as resumoMedicao, fmtSinal } from '../tanques/model';
 import { medicoesCol } from '../tanques/store';
 // Do relatorio.ts (não do TanquesModule): importar o módulo levava ele inteiro para o código inicial da web.
-import { relatorioHtml as relatorioMedicao } from '../tanques/relatorio';
+import { relatorioHtml as relatorioMedicao, tituloMedicao } from '../tanques/relatorio';
 import { isoDe } from './store';
 
 // Agenda → "Realizado neste dia": o que foi concluído no dia em cada filial (inventários encerrados, medições de
@@ -57,7 +58,7 @@ export function useRealizados(filiais: Filial[], filialId: string) {
         const col = coletasDe(i.id);
         await col.sync().catch(() => undefined);
         const produtos = await carregarProdutos(i);
-        await imprimirHtml(htmlDoInventario({ inv: i, filialNome: nome(i.filial_id), usuario, produtos, contagens: contagensCol.list(), coletas: col.list() }), `Inventário ${i.codigo}`, true);
+        await imprimirHtml(htmlDoInventario({ inv: i, filialNome: nome(i.filial_id), usuario, produtos, contagens: contagensCol.list(), coletas: col.list() }), tituloDoInventario(i), true);
       },
     }));
     if (podeAcessar('tanques')) med.list.filter(m => m.status === 'finalizada').forEach(m => {
@@ -65,7 +66,7 @@ export function useRealizados(filiais: Filial[], filialId: string) {
       out.push({
         id: `med:${m.id}`, dia: m.data, filialId: m.filial_id, tipo: 'medicao',
         titulo: 'Conferência de estoque de combustíveis', detalhe: `${m.tanques.length} tanque(s) · resultado ${fmtSinal(g.resultado)} L · ${m.responsavel_nome || '—'}`,
-        pdf: () => imprimirHtml(relatorioMedicao(m, nome(m.filial_id), nomeComb), `Conferência de estoque ${nome(m.filial_id)}`, true),
+        pdf: () => imprimirHtml(relatorioMedicao(m, nome(m.filial_id), nomeComb), tituloMedicao(m, nome(m.filial_id)), true),
       });
     });
     if (podeAcessar('afericoes')) afe.list.forEach(r => {
@@ -75,7 +76,7 @@ export function useRealizados(filiais: Filial[], filialId: string) {
       out.push({
         id: `afe:${r.id}`, dia: a.date || r.service_date, filialId: a.branchId, tipo: 'afericao',
         titulo: 'Aferição de bombas', detalhe: `${bicos} bico(s) aferido(s) · ${a.auditor || '—'}`,
-        pdf: () => imprimirHtml(auditReportHtml(a), `Aferição ${a.branchCode} ${a.date}`, true),
+        pdf: () => imprimirHtml(auditReportHtml(a), tituloAfericao(a), true),
       });
     });
     if (podeAcessar('auditoria')) aud.list.filter(a => a.status === 'concluida').forEach(a => {
@@ -85,7 +86,7 @@ export function useRealizados(filiais: Filial[], filialId: string) {
         titulo: 'Auditoria concluída', detalhe: `${a.escopo || 'Auditoria'} · ${a.auditores || '—'}`,
         pdf: async () => {
           if (!ult) throw new Error('Esta auditoria não tem relatório final guardado. Abra-a no módulo Auditoria para gerar.');
-          await imprimirHtml(await lerRelatorio(ult.caminho), `Auditoria ${nome(a.filial_id)} ${a.data}`);
+          await imprimirHtml(await lerRelatorio(ult.caminho), tituloAuditoria(nome(a.filial_id), a.data));
         },
       });
     });

@@ -45,6 +45,12 @@ const SITUACAO: Record<string, [string, string]> = {
 const barra = (v: number, max: number, cor = '#174b78') =>
   `<div class="bar"><span style="width:${max > 0 ? Math.max(2, Math.round((v / max) * 100)) : 0}%;background:${cor}"></span></div>`;
 
+/** Título do PDF de Tempos e Movimentos (e nome do arquivo): o cabeçalho com a filial impressa no topo. */
+export function tituloTempos(d: TmData, filialId: string) {
+  const x = d.filiais.find(y => y.id === filialId);
+  return `Relatório de Tempos e Movimentos · ${x ? `${x.codigo} · ${x.nome}` : 'Todas as filiais'}`;
+}
+
 export function relatorioTemposHtml(d: TmData, f: Filtro, marca: { nome: string; logo: string | null }, quem: string, extra?: { ia?: AnaliseParaRelatorio | null; dim?: DimParaRelatorio | null; opcoes?: OpcoesRelatorio }) {
   const r = indicadores(d, f);
   const oc = ociosidade(d, f);
@@ -82,6 +88,7 @@ export function relatorioTemposHtml(d: TmData, f: Filtro, marca: { nome: string;
       : ordem === 'cadastro' ? (indiceCadastro.get(a.id) ?? 1e9) - (indiceCadastro.get(b.id) ?? 1e9)
         : (primeira.get(a.id) ?? Infinity) - (primeira.get(b.id) ?? Infinity) || media(posicao.get(a.id)) - media(posicao.get(b.id)));
   const nomeAtv = (id: string) => d.atividades.find(x => x.id === id)?.nome ?? 'Atividade removida';
+  const nomeFilial = (id: string) => { const x = d.filiais.find(y => y.id === id); return x ? `${x.codigo} · ${x.nome}` : 'Filial removida'; };
   // Linha do tempo: todas as tarefas cronometradas, coleta por coleta, na ordem em que foram executadas.
   const linhaDoTempo = !extra?.opcoes?.linhaDoTempo ? '' : (() => {
     const blocos = cs.map(c => {
@@ -89,18 +96,33 @@ export function relatorioTemposHtml(d: TmData, f: Filtro, marca: { nome: string;
       const completos = doColeta.filter(a => a.tipo === 'completo').sort((x, y) => ms(x.inicio) - ms(y.inicio));
       // Coleta de todos os setores: o setor de cada tarefa vem da atividade (aparece embaixo do nome).
       const linhas = doColeta.flatMap(a => { const se = setoresDasEtapas(d, c, a); return a.etapas.map((e, i) => ({ a, e, setor: coletaDoCiclo(c) ? se[i] : '' })); }).sort((x, y) => (ms(x.e.inicio) || 0) - (ms(y.e.inicio) || 0));
-      return { c, linhas, completos, inicio: Math.min(...linhas.map(x => ms(x.e.inicio)).filter(Number.isFinite), Infinity) };
+      // A observação do registro sai uma vez, embaixo da primeira tarefa dele.
+      const vistos = new Set<string>();
+      const comObs = linhas.map(x => { const primeira = !vistos.has(x.a.id); vistos.add(x.a.id); return { ...x, obs: primeira ? (x.a.obs ?? '').trim() : '' }; });
+      return { c, linhas: comObs, completos, inicio: Math.min(...linhas.map(x => ms(x.e.inicio)).filter(Number.isFinite), Infinity) };
     }).filter(b => b.linhas.length).sort((x, y) => x.c.data.localeCompare(y.c.data) || x.inicio - y.inicio);
     if (!blocos.length) return '';
     return `<h3>Linha do tempo: tarefas na ordem em que foram executadas</h3>
 ${blocos.map(({ c, linhas, completos }) => `<p style="margin:12px 0 4px"><b>${esc(dataBR(c.data))}${filial ? '' : ` · ${esc(nomeFilial(c.filial_id))}`} · ${esc(c.setor)}</b> <span class="muted">· ${esc(c.turno)}, ${esc(c.demanda.toLowerCase())}${c.auditor ? ` · auditor ${esc(c.auditor)}` : ''}</span></p>
 <table class="t"><tr><th>Início</th><th>Fim</th><th class="num">Duração</th><th>Atividade</th><th>Registro</th><th>Funcionário</th></tr>
-${linhas.map(({ a, e, setor }) => `<tr><td>${esc(horaBR(e.inicio))}</td><td>${esc(horaBR(e.fim))}</td><td class="num">${esc(fmtDur(e.duracao_s))}${pausaSeg(e) > 0 ? `<br><span class="muted">pausa ${esc(fmtDur(pausaSeg(e)))}</span>` : ''}</td><td>${esc(nomeAtv(e.atividade_id))}${setor ? `<br><span class="muted">${esc(setor)}</span>` : ''}</td><td>${a.tipo === 'completo' ? `${esc(ehCd ? 'Ciclo' : 'Atendimento')} ${completos.indexOf(a) + 1}` : 'Atividade individual'}</td><td>${esc(a.funcionario || '—')}</td></tr>`).join('')}
+${linhas.map(({ a, e, setor, obs }) => `<tr><td>${esc(horaBR(e.inicio))}</td><td>${esc(horaBR(e.fim))}</td><td class="num">${esc(fmtDur(e.duracao_s))}${pausaSeg(e) > 0 ? `<br><span class="muted">pausa ${esc(fmtDur(pausaSeg(e)))}</span>` : ''}</td><td>${esc(nomeAtv(e.atividade_id))}${setor ? `<br><span class="muted">${esc(setor)}</span>` : ''}${obs ? `<div class="obs">Obs.: ${esc(obs)}</div>` : ''}</td><td>${a.tipo === 'completo' ? `${esc(ehCd ? 'Ciclo' : 'Atendimento')} ${completos.indexOf(a) + 1}` : 'Atividade individual'}</td><td>${esc(a.funcionario || '—')}</td></tr>`).join('')}
 </table>`).join('')}`;
   })();
-  const nomeFilial = (id: string) => { const x = d.filiais.find(y => y.id === id); return x ? `${x.codigo} · ${x.nome}` : 'Filial removida'; };
   const periodo = cs.length ? (cs[0].data === cs[cs.length - 1].data ? dataBR(cs[0].data) : `${dataBR(cs[0].data)} a ${dataBR(cs[cs.length - 1].data)}`) : '—';
   const auditores = [...new Set(cs.map(c => c.auditor).filter(Boolean))].join(', ') || 'Não informado';
+  // Observações digitadas nos registros (campo "Observações" do atendimento / ciclo / atividade): sempre impressas.
+  const observacoes = (() => {
+    const linhas = cs.flatMap(c => {
+      const doColeta = ats.filter(a => a.coleta_id === c.id);
+      const completos = doColeta.filter(a => a.tipo === 'completo').sort((x, y) => ms(x.inicio) - ms(y.inicio));
+      return doColeta.filter(a => (a.obs ?? '').trim()).sort((x, y) => (ms(x.inicio) || 0) - (ms(y.inicio) || 0)).map(a => ({ c, a, n: completos.indexOf(a) + 1 }));
+    });
+    if (!linhas.length) return '';
+    return `<h3>Observações registradas nas coletas (${linhas.length})</h3>
+<table class="t"><tr><th>Data</th>${filial ? '' : '<th>Filial</th>'}<th>Coleta</th><th>Registro</th><th>Atividades</th><th>Funcionário</th><th style="width:34%">Observação</th></tr>
+${linhas.map(({ c, a, n }) => `<tr><td>${esc(dataBR(c.data))}<br><span class="muted">${esc(horaBR(a.inicio))}</span></td>${filial ? '' : `<td>${esc(nomeFilial(c.filial_id))}</td>`}<td>${esc(c.setor)}<br><span class="muted">${esc(c.turno)}, ${esc(c.demanda.toLowerCase())}</span></td><td>${a.tipo === 'completo' ? `${esc(ehCd ? 'Ciclo' : 'Atendimento')} ${n}` : 'Atividade individual'}</td><td>${esc([...new Set(a.etapas.map(e => nomeAtv(e.atividade_id)))].join(', ') || '—')}</td><td>${esc(a.funcionario || '—')}</td><td style="white-space:pre-wrap">${esc(a.obs.trim())}</td></tr>`).join('')}
+</table>`;
+  })();
   const prog = filial ? progressoFilial(d, filial.id) : null;
   const status = filial ? statusDaFilial(d, filial.id) : undefined;
   const fimEm = status?.finalizado_em ?? null;
@@ -129,6 +151,7 @@ table.t td{padding:5px 6px;border-bottom:1px solid #edf0f4;vertical-align:middle
 .conc h4{margin:0 0 4px;font-size:11px;letter-spacing:.6px;color:#66788a;text-transform:uppercase}.conc .grande{font-size:24px;font-weight:900;color:#174b78;line-height:1.1}
 .conc ol{margin:6px 0 0;padding-left:16px}.conc li{margin:1px 0}ul{margin:4px 0;padding-left:18px}.ia{border-left:4px solid #174b78;padding-left:10px}
 .nota{font-size:10.5px;color:#66788a}.assin{margin-top:36px;display:flex;gap:40px}
+.obs{margin-top:3px;padding:3px 6px;background:#fffaf0;border-left:3px solid #f4c542;font-size:10.5px;white-space:pre-wrap}
 </style></head><body>
 <div class="head"><div>${marca.logo ? `<img src="${marca.logo}" alt="${esc(marca.nome)}" style="max-height:44px;max-width:180px;object-fit:contain;display:block;margin-bottom:6px">` : ''}<div class="marca">${esc(marca.nome.toUpperCase())}</div><h1>Relatório de Tempos e Movimentos</h1><div class="muted">${esc(filtroTxt)}</div></div>
 <div style="text-align:right"><b>${esc(filial ? nomeFilial(filial.id) : 'Todas as filiais')}</b><div>${esc(periodo)}</div><small class="muted">${fimEm ? `COLETAS FINALIZADAS EM ${esc(new Date(fimEm).toLocaleDateString('pt-BR'))}` : filial ? 'COLETAS EM ANDAMENTO' : 'CONSOLIDADO DA REDE'}</small></div></div>
@@ -211,6 +234,8 @@ ${dim.blocos.map(b => `<tr><td>${esc(b.bloco)}</td><td class="num">${n1(b.horas_
 <p class="nota">Quadro atual informado: ${n1(dim.quadro_atual)} · ${dim.dias} dias no mês.</p>` : ''}
 
 ${linhaDoTempo}
+
+${observacoes}
 
 ${cs.length ? `<h3>Coletas realizadas</h3>
 <table class="t"><tr><th>Data</th>${filial ? '' : '<th>Filial</th>'}<th>Setor</th><th>Turno</th><th>Demanda</th><th>Auditor</th><th class="num">Registros</th><th class="num">Min</th></tr>

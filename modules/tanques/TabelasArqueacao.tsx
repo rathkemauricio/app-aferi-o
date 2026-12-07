@@ -40,7 +40,7 @@ export function TabelasArqueacao({ filialId, filialCodigo, filialNome, tanquesCo
   /** PDF da filial no mesmo layout que a importação reconhece (tanques, ligações e tabelas). */
   const exportar = () => {
     const nomeComb = (id: string) => combustiveis.find(c => c.id === id)?.nome ?? id;
-    void imprimirHtml(htmlDocumentoFilial({ filialCodigo, filialNome, cadastro, tabelas, bombas: bombasDaFilial(filialId), nomeComb }), `Tanques e tabelas · Filial ${filialCodigo}`);
+    void imprimirHtml(htmlDocumentoFilial({ filialCodigo, filialNome, cadastro, tabelas, bombas: bombasDaFilial(filialId), nomeComb }), `FILIAL ${filialCodigo} — CADASTRO DE TANQUES E TABELAS`);
   };
 
   const importar = async () => {
@@ -286,7 +286,7 @@ function EditorTabela({ inicial, nova, avisos, outras, filialNome, tanquesConhec
       footer={<View style={{ gap: space.sm }}>
         <Button title={nova ? 'Salvar tabela' : 'Salvar alterações'} icon={CheckIcon} onPress={salvar} />
         {!nova ? <View style={{ flexDirection: 'row', gap: space.sm }}>
-          <Button title="Imprimir" icon={PrinterIcon} variant="secondary" style={{ flex: 1 }} onPress={() => void imprimirHtml(htmlTabela(d, filialNome), `Tabela de arqueação ${d.nome}`)} />
+          <Button title="Imprimir" icon={PrinterIcon} variant="secondary" style={{ flex: 1 }} onPress={() => void imprimirHtml(htmlTabela(d, filialNome), `Tabela de arqueação · ${d.nome}`)} />
           <Button title="Excluir" icon={TrashIcon} variant="danger" style={{ flex: 1 }}
             onPress={() => confirmAction('Excluir tabela?', `${d.nome}. Os tanques ${d.tanques.join(', ') || ''} ficam sem tabela (os litros voltam a ser digitados). Medições já feitas não mudam.`, 'Excluir', () => { tabelasCol.remove(d.id); onFechar(); })} />
         </View> : null}

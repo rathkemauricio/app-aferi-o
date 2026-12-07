@@ -5,7 +5,7 @@ import { Button, Card, ChoiceChips, EmptyState, notify, SectionHeader, StatusPil
 import { useUsuarioLogado } from '../../lib/auth';
 import { useIdentidade } from '../../lib/identidade';
 import { imprimirHtml } from '../../lib/util';
-import { relatorioTemposHtml } from './relatorio';
+import { relatorioTemposHtml, tituloTempos } from './relatorio';
 import { OpcoesImpressao } from './OpcoesImpressao';
 import type { OpcoesRelatorio } from './relatorio';
 
@@ -39,7 +39,7 @@ export function PainelTab({ data }: { data: TmData }) {
     try {
       // Com uma filial escolhida, o relatório completo leva a última análise com IA e o dimensionamento dela.
       const extra = f.filialId ? await ultimaAnaliseDaFilial(f.filialId) : undefined;
-      await imprimirHtml(relatorioTemposHtml(data, f, marca, usuario, { ...extra, opcoes: o }), `Tempos e Movimentos ${filial ? filial.nome : 'rede'}`);
+      await imprimirHtml(relatorioTemposHtml(data, f, marca, usuario, { ...extra, opcoes: o }), tituloTempos(data, f.filialId));
     }
     catch (e) { notify('PDF não gerado', e instanceof Error ? e.message : 'Tente de novo.'); }
     finally { setGerando(false); }

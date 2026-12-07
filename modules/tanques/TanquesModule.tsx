@@ -18,7 +18,7 @@ import { BotaoVoltar } from '../../ui/voltar';
 import { dataBR, fmtL, fmtSinal, lerNumero, type LinhaTanque, type Medicao, resumo, type ValoresCombustivel, valoresPorCombustivel } from './model';
 import { Deslizavel } from '../tempos/Deslizavel';
 import { MedicaoInterativa } from './MedicaoInterativa';
-import { relatorioHtml } from './relatorio';
+import { relatorioHtml, tituloMedicao } from './relatorio';
 import { alturaMaxima, litrosPelaTabela, type TabelaArqueacao, tabelaDoTanque, tabelasCol, useTabelas, vincularTanque } from './arqueacao';
 import { TabelasArqueacao } from './TabelasArqueacao';
 import { CadastroTanques } from './CadastroTanques';
@@ -371,7 +371,7 @@ function MedicaoTela({ m, filialNome, combustiveis, nomeComb, corComb, voltar, a
     <Field label="Observações" value={m.obs} editable={!fin} multiline onChangeText={v => salvar({ obs: v })} placeholder="Ex.: régua conferida, descarga em andamento…" />
 
     {fin ? <>
-      <Button title="Imprimir / PDF" icon={PrinterIcon} onPress={() => void imprimirHtml(relatorioHtml(m, filialNome, nomeComb), `Conferência de estoque ${filialNome}`, true)} />
+      <Button title="Imprimir / PDF" icon={PrinterIcon} onPress={() => void imprimirHtml(relatorioHtml(m, filialNome, nomeComb), tituloMedicao(m, filialNome), true)} />
       <Button title="Reabrir medição" icon={ResetIcon} variant="secondary" onPress={() => confirmAction('Reabrir medição?', 'A medição volta a aceitar alterações.', 'Reabrir', () => salvar({ status: 'rascunho' }))} />
     </> : <Button title="Finalizar medição" icon={CheckIcon} onPress={finalizar} />}
     <Button title="Excluir medição" icon={TrashIcon} variant="danger" size="sm" style={{ alignSelf: 'flex-start' }} onPress={excluir} />

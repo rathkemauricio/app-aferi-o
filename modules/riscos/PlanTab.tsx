@@ -40,7 +40,7 @@ export default function PlanTab({ d }: { d: DadosRiscos }) {
     if (!isoValida(dia)) { notify('Data inválida', 'Use o formato AAAA-MM-DD.'); return; }
     const doDia = vs.filter(v => v.data === dia).sort((a, b) => nome(a.unidade_id).localeCompare(nome(b.unidade_id), 'pt-BR', { numeric: true }));
     const rows = doDia.flatMap(v => v.tarefas.map(x => ({ unidade: nome(v.unidade_id), titulo: x.titulo, desc: x.desc, obs: x.obs })));
-    void imprimir(checklistHtml('Planejamento do Dia — Todas as Filiais', `Data: ${dataBR(dia)} — ${doDia.length} filial(is) com planejamento`, rows, true, marca), 'Planejamento do dia');
+    void imprimir(checklistHtml('Planejamento do Dia — Todas as Filiais', `Data: ${dataBR(dia)} — ${doDia.length} filial(is) com planejamento`, rows, true, marca), `Checklist de Auditoria · Planejamento do Dia — Todas as Filiais · ${dataBR(dia)}`);
   };
 
   return (
@@ -197,7 +197,7 @@ function PlanoUnidade({ u, visitas, onClose }: { u: Unidade; visitas: Visita[]; 
     const tarefas = atual.tarefas.filter(y => y.id !== x.id);
     if (tarefas.length) visitasCol.put({ ...atual, tarefas }); else visitasCol.remove(v.id);
   });
-  const imprimirVisita = (v: Visita) => void imprimir(checklistHtml('Checklist de Auditoria / Planejamento', `Filial: ${u.nome} — Data: ${dataBR(v.data)}`, v.tarefas.map(x => ({ unidade: u.nome, titulo: x.titulo, desc: x.desc, obs: x.obs })), false, marca), 'Checklist da visita');
+  const imprimirVisita = (v: Visita) => void imprimir(checklistHtml('Checklist de Auditoria / Planejamento', `Filial: ${u.nome} — Data: ${dataBR(v.data)}`, v.tarefas.map(x => ({ unidade: u.nome, titulo: x.titulo, desc: x.desc, obs: x.obs })), false, marca), `Checklist de Auditoria · ${u.nome} · ${dataBR(v.data)}`);
 
   return (
     <Sheet title={u.nome} onClose={onClose}>

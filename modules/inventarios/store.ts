@@ -3,7 +3,7 @@ import { type Filial, useFiliais } from '../../lib/data';
 import { supabase } from '../../lib/supabase';
 import { Collection, combinedStatus, type SyncRow, useCollection } from '../../lib/sync';
 import { dataBR, filialPorNumero, numeroDe, rotuloFilial } from '../../lib/util';
-import { inicioContagem, type Inventario as InventarioColeta, type ResumoCategoria, rotuloInv } from '../coleta/model';
+import { comSobraCaixa, inicioContagem, type Inventario as InventarioColeta, type ResumoCategoria, rotuloInv, valorSobraCaixa } from '../coleta/model';
 import { inventariosCol as coletaInvCol } from '../coleta/store';
 
 // Inventários de cada filial da rede: os importados de um sistema anterior (base histórica), os lançados à mão no app e
@@ -26,6 +26,8 @@ export type Inventario = SyncRow & Valores & {
    * o resultado por categoria do resumo e se o resumo é antigo (encerrado antes de guardar as quantidades).
    */
   contagem_id?: string; categorias_contagem?: ResumoCategoria[]; sem_quantidades?: boolean;
+  /** Sobras de caixa autorizadas no inventário da Contagem (já descontadas das faltas em resultado_rs) e quem autorizou. */
+  sobra_caixa_rs?: number; sobra_caixa_por?: string; resultado_antes_caixa_rs?: number;
 };
 export type Categoria = SyncRow & Valores & {
   cau_id: number; empresa: string; classe: string; ativo: boolean; origem: 'historico' | 'manual';
@@ -67,9 +69,12 @@ export function linhaDaContagem(i: InventarioColeta, filiais: Filial[]): Inventa
     agendamento: inicio ? `${dataBR(inicio)} ~ ${dataBR(i.encerrado_em)}` : dataBR(i.encerrado_em), data: i.encerrado_em.slice(0, 10),
     ativo: true, origem: 'contagem', criado_por_nome: i.criado_por_nome ?? undefined,
     sistema: r.sistema ?? 0, contagem: r.contagem ?? 0, faltas: r.faltas ?? 0, sobras: r.sobras ?? 0, resultado: r.resultado ?? 0,
-    faltas_rs: positivo(r.faltas_rs) ?? 0, sobras_rs: r.sobras_rs ?? 0, resultado_rs: r.resultado_rs ?? 0,
+    faltas_rs: positivo(r.faltas_rs) ?? 0, sobras_rs: r.sobras_rs ?? 0,
+    // Resultado final: as sobras de caixa autorizadas são descontadas das faltas.
+    resultado_rs: comSobraCaixa(r.resultado_rs ?? 0, i),
     acuracia: r.acuracia, eficiencia: r.eficiencia,
     contagem_id: i.id, categorias_contagem: r.categorias, sem_quantidades: r.sistema === undefined,
+    ...(valorSobraCaixa(i) ? { sobra_caixa_rs: valorSobraCaixa(i), sobra_caixa_por: i.sobra_caixa?.autorizado_por ?? '', resultado_antes_caixa_rs: r.resultado_rs ?? 0 } : {}),
   };
 }
 /** Chave de um inventário para contar quantos são (as linhas da base histórica de um inventário dividem o cau_id). */

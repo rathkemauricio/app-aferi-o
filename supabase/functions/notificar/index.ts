@@ -145,7 +145,8 @@ async function relatorio(user: User, perfil: Perfil | null, body: Record<string,
 
   const nomeRelatorio = modulo === 'auditoria' ? 'relatório de auditoria' : 'relatório de aferição';
   const titulo = String(body.titulo ?? '').replace(/\s+/g, ' ').trim().slice(0, 150) || `Relatório de ${modulo === 'auditoria' ? 'auditoria' : 'aferição'}`;
-  const arquivo = String(body.nome_arquivo ?? 'relatorio').replace(/[^\w.-]+/g, '-').slice(0, 80) || 'relatorio';
+  // Nome do anexo = título impresso no PDF (acentos e espaços mantidos; só tira o que não vale em nome de arquivo).
+  const arquivo = String(body.nome_arquivo ?? 'Relatório').replace(/[\u0000-\u001f\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Relatório';
   const remetente = perfil!.nome?.trim() ? `${perfil!.nome.trim()} (${user.email})` : String(user.email);
 
   if (pdf) {

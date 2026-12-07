@@ -6,6 +6,10 @@ export type AuditRelatorio = {
   seal: string; inmetro: string; panels: string; rodilhas: string; generalNotes: string; observations: string; results: Resultado[];
 };
 
+/** Título impresso no topo do PDF da aferição (e nome do arquivo). */
+export const tituloAfericao = (a: Pick<AuditRelatorio, 'branchName' | 'branchCode' | 'date'>) =>
+  `Relatório de Aferição — Bombas de Combustível · ${a.branchName} #${a.branchCode} · ${dataBR(a.date)}`;
+
 export const CRITERIOS = ['Lenta', 'Rápida', 'Erro', 'Luz', 'Mangueira', 'BICO', 'Lacres', 'Sump', 'Vazão', 'Des. 60s'];
 const ESCALA = [0, 1, 2];        // Lenta, Rápida, Erro (mL, com sinal)
 const CODIGOS = [3, 4, 5, 6, 7]; // Luz, Mangueira, BICO, Lacres, Sump (C / OB / NC / NA)

@@ -1,9 +1,12 @@
-// Análise com IA (Gemini) — por enquanto, dimensionamento de equipe em Tempos e Movimentos (postos de combustível).
+// Análise com IA (Gemini): dimensionamento de equipe em Tempos e Movimentos e o contexto geral das auditorias da rede.
 //
 // Chamada do app (supabase.functions.invoke('analise-ia', { body })), com o JWT de quem está logado:
 //   { acao: 'tempos', filial_id, perfil?: 'posto_combustivel', dados }
 //        dados = resumo montado no app (tempos cronometrados, demanda, turnos, dimensionamento; sem nomes de pessoas)
 //        → { ok, id, modelo, resultado } e grava em tm_analises_ia (com quem pediu)
+//   { acao: 'auditorias', tipo: 'anual' | 'semestral' | 'trimestral', periodo: '2026' | '2026-S2' | '2026-T4', dados }
+//        dados = consolidado do Mapa de Risco → Avaliações (auditorias, contagens e inventários, medições de tanques,
+//        aferições e o mapa de cada filial), montado no app sem nomes de pessoas → grava em rm_analises_ia
 //
 // Secrets (npx supabase secrets set ...): GEMINI_API_KEY (obrigatório) e GEMINI_MODEL (opcional; padrão
 // gemini-3.8-flash). Só modelos com cota gratuita na reserva (nov/2026: 3.8 Flash, 3.6 Flash, 3.5 Flash-Lite,
@@ -87,6 +90,39 @@ Regras:
   "confianca": "alta" | "media" | "baixa"
 }`;
 
+/** Resumo geral das auditorias da rede (Mapa de Risco → Avaliações → "Analisar com IA"). */
+const SISTEMA_AUDITORIAS = `Você é especialista em auditoria interna e prevenção de perdas de redes de postos de combustível no Brasil
+(pista, loja de conveniência, caixa, estoque de combustíveis e de produtos).
+Você recebe o consolidado de um período (em geral o ano) de TODOS os controles da rede, já calculado pelo sistema:
+- auditorias concluídas: nota 0–10 (conformidade ponderada), conformidade por critério, não conformidades (NC) mais frequentes e reincidentes;
+- contagens e inventários de produtos: eficiência (%), faltas em R$ a custo;
+- medições / conferência de estoque de combustíveis: sobra ou falta em % da venda;
+- aferições de bombas: bicos com não conformidade;
+- Mapa de Risco: critérios de 1 (risco baixo) a 5 (risco alto) — Produtos, Combustíveis, Caixa/Valores, Pessoas e Gestão, Histórico —,
+  a classe de risco de cada filial e a evolução por período (onde ficam os principais históricos das auditorias).
+Escreva o CONTEXTO FINAL para a diretoria: um resumo das auditorias como um todo, ligando os módulos entre si (ex.: falta de
+combustível alta + NCs de descarga/medição; inventário com faltas + NCs de estoque), o que melhorou e o que piorou, quais
+filiais exigem prioridade e por quê, e um plano para o próximo período.
+Regras:
+- Use só os dados recebidos; não invente números. Cite os números que sustentam cada conclusão.
+- Se um módulo não tem dados no período, diga isso (falta de controle também é um risco).
+- Não avalie pessoas individualmente: fale de filiais, processos e critérios.
+- Responda em português do Brasil, de forma objetiva.
+- Responda SOMENTE com um JSON válido neste formato:
+{
+  "resumo": "1 a 2 parágrafos com o contexto geral do período",
+  "panorama": { "nota_media": número ou null, "tendencia": "melhora" | "estavel" | "piora" | "sem_dados", "leitura": "texto" },
+  "por_modulo": { "auditorias": "texto", "contagens_inventarios": "texto", "medicoes_combustiveis": "texto", "afericoes": "texto", "mapa_de_risco": "texto" },
+  "destaques_positivos": ["texto"],
+  "pontos_criticos": ["texto"],
+  "filiais_prioritarias": [ { "filial": "texto", "motivo": "texto", "acao": "texto" } ],
+  "filiais_destaque": [ { "filial": "texto", "motivo": "texto" } ],
+  "ncs_recorrentes": [ { "requisito": "texto", "filiais": número, "leitura": "texto" } ],
+  "plano_proximo_periodo": ["texto"],
+  "dados_faltantes": ["texto"],
+  "confianca": "alta" | "media" | "baixa"
+}`;
+
 type Resultado = Record<string, unknown>;
 
 /** Tempo máximo de cada modelo e do pedido inteiro (o servidor encerra o trabalho em segundo plano por volta de 150 s). */
@@ -107,8 +143,8 @@ async function modelosDisponiveis(): Promise<string[]> {
   } catch { return []; }
 }
 
-async function perguntarGemini(perfil: { nome: string; contexto: string }, dados: unknown): Promise<{ modelo: string; resultado: Resultado }> {
-  const pedido = `${perfil.contexto}\n\nDados da unidade (JSON):\n${JSON.stringify(dados)}`;
+async function perguntarGemini(perfil: { nome: string; contexto: string }, dados: unknown, sistema = SISTEMA): Promise<{ modelo: string; resultado: Resultado }> {
+  const pedido = `${perfil.contexto}\n\nDados (JSON):\n${JSON.stringify(dados)}`;
   const inicio = Date.now();
   const tentativas: string[] = [];
   let fila = [...MODELOS];
@@ -126,7 +162,7 @@ async function perguntarGemini(perfil: { nome: string; contexto: string }, dados
         method: 'POST', signal: ctrl.signal,
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': CHAVE },
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: SISTEMA }] },
+          systemInstruction: { parts: [{ text: sistema }] },
           contents: [{ role: 'user', parts: [{ text: pedido }] }],
           generationConfig: { responseMimeType: 'application/json', temperature: 0.3, maxOutputTokens: 8192 },
         }),
@@ -179,6 +215,42 @@ async function processar(id: string, perfilId: string, dados: unknown) {
   }
 }
 
+/** Resumo geral das auditorias: roda em segundo plano e grava em rm_analises_ia. */
+async function processarAuditorias(id: string, dados: unknown) {
+  try {
+    const perfil = { nome: 'rede de postos', contexto: 'Negócio: rede de postos de combustível no Brasil (pista, conveniência, troca de óleo e, às vezes, centro de distribuição).' };
+    const { modelo, resultado } = await perguntarGemini(perfil, dados, SISTEMA_AUDITORIAS);
+    const { error } = await admin.from('rm_analises_ia').update({ status: 'pronta', modelo, resultado, erro: null }).eq('id', id);
+    if (error) throw new Error(`Análise feita, mas não foi salva: ${error.message}`);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : 'Erro inesperado na análise.';
+    console.error('analise-ia auditorias falhou', id, msg);
+    await admin.from('rm_analises_ia').update({ status: 'erro', erro: msg.slice(0, 1500) }).eq('id', id);
+  }
+}
+
+async function analisarAuditorias(body: { tipo?: string; periodo?: string; dados?: unknown }, usuario: { id: string; nome: string }, emp: string) {
+  if (!CHAVE) return json(400, { erro: 'A análise com IA ainda não está configurada: falta a chave do Gemini (GEMINI_API_KEY) no servidor.' });
+  const tipo = ['anual', 'semestral', 'trimestral'].includes(String(body.tipo)) ? String(body.tipo) : 'anual';
+  const periodo = String(body.periodo ?? '').slice(0, 10);
+  if (!/^\d{4}(-[TS]\d)?$/.test(periodo)) return json(400, { erro: 'Período inválido.' });
+  const tamanho = JSON.stringify(body.dados ?? null).length;
+  if (!body.dados || tamanho > 400_000) return json(400, { erro: 'Dados da análise ausentes ou grandes demais.' });
+  // Uma análise por vez por período (evita pedidos repetidos enquanto a anterior ainda roda).
+  const { data: rodando } = await admin.from('rm_analises_ia').select('id,updated_at').eq('empresa_id', emp).eq('periodo', periodo)
+    .eq('status', 'processando').is('deleted_at', null).limit(1);
+  if (rodando?.[0] && Date.now() - new Date(rodando[0].updated_at as string).getTime() < 3 * 60_000) return json(202, { ok: true, id: rodando[0].id, status: 'processando' });
+
+  const id = `ia-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  const { error } = await admin.from('rm_analises_ia').insert({ id, empresa_id: emp, tipo, periodo, status: 'processando', dados: body.dados, usuario: usuario.id, usuario_nome: usuario.nome });
+  if (error) throw new Error(`Não foi possível registrar a análise: ${error.message}`);
+  const tarefa = processarAuditorias(id, body.dados);
+  // deno-lint-ignore no-explicit-any
+  const rt = (globalThis as any).EdgeRuntime;
+  if (rt?.waitUntil) rt.waitUntil(tarefa); else await tarefa;
+  return json(202, { ok: true, id, status: 'processando' });
+}
+
 async function analisarTempos(body: { filial_id?: string; perfil?: string; dados?: unknown }, usuario: { id: string; nome: string }, emp: string) {
   if (!CHAVE) return json(400, { erro: 'A análise com IA ainda não está configurada: falta a chave do Gemini (GEMINI_API_KEY) no servidor.' });
   const filialId = String(body.filial_id ?? '');
@@ -209,13 +281,16 @@ Deno.serve(async req => {
     const conta = await contaDe(admin, req);
     if (!conta) return json(401, { erro: 'Sessão expirada. Entre de novo no EasyAudit.' });
     entrarComoAtor(conta.user.id); // rastreabilidade: as gravações ficam em nome de quem pediu
-    if (!conta.libera('tempos') || !conta.empresa) return json(403, { erro: 'O módulo Tempos e Movimentos não está liberado para esta conta.' });
+    const body = await req.json().catch(() => ({}));
+    // Cada ação exige o módulo dela: Tempos e Movimentos ou Mapa de Risco.
+    const modulo = body.acao === 'auditorias' ? 'riscos' : 'tempos';
+    if (!conta.libera(modulo) || !conta.empresa) return json(403, { erro: modulo === 'riscos' ? 'O módulo Mapa de Risco não está liberado para esta conta.' : 'O módulo Tempos e Movimentos não está liberado para esta conta.' });
     const u = { user: conta.user };
     const p = conta.perfil!;
     const nome = String(p.nome || String(p.email ?? u.user.email ?? '').split('@')[0]);
-    const body = await req.json().catch(() => ({}));
     switch (body.acao) {
       case 'tempos': return await analisarTempos(body, { id: u.user.id, nome }, conta.empresa.id);
+      case 'auditorias': return await analisarAuditorias(body, { id: u.user.id, nome }, conta.empresa.id);
       default: return json(400, { erro: 'Ação desconhecida.' });
     }
   } catch (e) {

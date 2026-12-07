@@ -9,6 +9,10 @@ const n1 = (v: number | null | undefined, suf = '') => (v === null || v === unde
 const TINTA = '#1f2a37', MUTED = '#6b7685', GRADE = '#e6e9ee', LINHA = '#2f5fd0';
 
 /** Linha de evolução (nota 0–10) em SVG: uma série, marcadores de 8px, valor só no último ponto. */
+const textoTipo = (tipo: TipoPeriodo) => (tipo === 'anual' ? 'Avaliação anual' : tipo === 'semestral' ? 'Avaliação semestral' : 'Avaliação trimestral');
+/** Título impresso no topo do PDF das avaliações (e nome do arquivo). */
+export const tituloAvaliacoes = (tipo: TipoPeriodo, periodo: string) => `Mapa de Risco · ${textoTipo(tipo)} · ${rotuloPeriodo(periodo)}`;
+
 export function svgEvolucao(pontos: { rotulo: string; valor: number | null }[], larg = 680, alt = 200, compacto = false) {
   const ml = compacto ? 4 : 30, mr = compacto ? 26 : 34, mt = compacto ? 8 : 14, mb = compacto ? 6 : 26;
   const w = larg - ml - mr, h = alt - mt - mb;
@@ -31,13 +35,15 @@ export type LinhaRel = { nome: string; atual: Avaliacao; serie: Avaliacao[] };
 
 export function relatorioAvaliacoesHtml(o: {
   tipo: TipoPeriodo; periodo: string; periodos: string[]; linhas: LinhaRel[]; rede: { rotulo: string; valor: number | null }[]; marca: { nome: string; logo: string | null };
+  /** Contexto geral das auditorias gerado pela IA (seção pronta em HTML), quando houver. */
+  ia?: string;
 }) {
   const r = intervalo(o.periodo);
   const comNota = o.linhas.filter(l => l.atual.nota !== null);
   const mediaRede = comNota.length ? comNota.reduce((s, l) => s + l.atual.nota!, 0) / comNota.length : null;
   const porClasse = (['Risco Baixo', 'Risco Médio', 'Risco Alto'] as const).map(c => ({ c, n: o.linhas.filter(l => l.atual.classe === c).length }));
   const ordenadas = [...o.linhas].sort((a, b) => (b.atual.total ?? -1) - (a.atual.total ?? -1) || a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }));
-  const tipoTxt = o.tipo === 'anual' ? 'Avaliação anual' : o.tipo === 'semestral' ? 'Avaliação semestral' : 'Avaliação trimestral';
+  const tipoTxt = textoTipo(o.tipo);
   const linhaTabela = (l: LinhaRel) => {
     const a = l.atual;
     const ant = l.serie.length > 1 ? l.serie[l.serie.length - 2].nota : null;
@@ -76,6 +82,7 @@ td{padding:5px;border-bottom:1px solid #f0f2f5}.c{text-align:center}.niv{display
 .grid{display:flex;flex-wrap:wrap;gap:10px}.fil{flex:1 1 300px;max-width:32%;border:1px solid ${GRADE};border-radius:8px;padding:8px;break-inside:avoid}
 .filHead{display:flex;justify-content:space-between;gap:6px;font-size:12px}.mini{display:flex;flex-direction:column;font-size:10.5px;color:${MUTED};margin:4px 0}
 .evo th,.evo td{padding:2px 3px;font-size:10px}.metodo li{margin:3px 0}
+.ia{border-left:4px solid #174b78;padding-left:10px}.ia p{margin:5px 0}.ia ul{margin:3px 0;padding-left:18px}.ia table{margin:4px 0}.ia td,.ia th{vertical-align:top}
 </style></head><body>
 <div class="head"><div>${o.marca.logo ? `<img src="${o.marca.logo}" alt="" style="max-height:40px;max-width:170px;object-fit:contain;display:block;margin-bottom:6px">` : ''}<div class="marca">${esc(o.marca.nome.toUpperCase())}</div>
 <h1>Mapa de Risco · ${esc(tipoTxt)}</h1><div class="muted">Integração automática: auditoria, contagens, conferência de tanques e aferições</div></div>
@@ -84,6 +91,7 @@ td{padding:5px;border-bottom:1px solid #f0f2f5}.c{text-align:center}.niv{display
 <div class="kpis"><div class="kpi"><b>${o.linhas.length}</b>Filiais</div><div class="kpi"><b>${comNota.length}</b>Com auditoria no período</div>
 <div class="kpi"><b style="color:${mediaRede === null ? MUTED : notaFaixa(mediaRede).cor}">${n1(mediaRede)}</b>Nota média</div>
 ${porClasse.map(x => `<div class="kpi"><b style="color:${COR_CLASSE[x.c]}">${x.n}</b>${x.c}</div>`).join('')}</div>
+${o.ia ?? ''}
 <h3>Evolução da nota média da rede</h3>${svgEvolucao(o.rede)}
 <h3>Avaliação por filial</h3>
 <table><tr><th>Filial</th><th class="c">Nota</th><th class="c">Variação</th>${MATRIZ.map(m => `<th class="c">${esc(m.curto)}</th>`).join('')}<th class="c">Total</th><th>Classe</th><th>Fontes</th></tr>

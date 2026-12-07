@@ -157,8 +157,8 @@ export default function CroquiModule() {
   const imprimir = async () => {
     if (!filial) return;
     const svg = croquiSvg(items, { bandeira: filial.bandeira, mostrarNomes: nomes, p: PALETA_CLARA });
-    const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Croqui ${filial.nome}</title><style>@page{size:A4 landscape;margin:10mm}body{font:12px Arial,sans-serif;margin:0}h1{font-size:16px;margin:0 0 8px}svg{width:100%;height:auto}</style></head><body><h1>Croqui · ${filial.codigo} ${filial.nome}</h1>${svg}</body></html>`;
-    try { await imprimirHtml(html, `Croqui ${filial.codigo} ${filial.nome}`, true); }
+    const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Croqui · ${filial.codigo} ${filial.nome}</title><style>@page{size:A4 landscape;margin:10mm}body{font:12px Arial,sans-serif;margin:0}h1{font-size:16px;margin:0 0 8px}svg{width:100%;height:auto}</style></head><body><h1>Croqui · ${filial.codigo} ${filial.nome}</h1>${svg}</body></html>`;
+    try { await imprimirHtml(html, `Croqui · ${filial.codigo} ${filial.nome}`, true); }
     catch (e) { notify('Não foi possível gerar o PDF', e instanceof Error ? e.message : ''); }
   };
 

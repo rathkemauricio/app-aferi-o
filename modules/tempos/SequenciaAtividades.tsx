@@ -47,7 +47,7 @@ export function SequenciaAtividades({ data }: { data: TmData }) {
   const [tipo, setTipo] = useState<TipoOperacao>(() => (data.filiais.some(f => tipoDe(data, f.id) === 'cd') ? 'cd' : 'posto'));
   const lista = sequenciaDe(data, tipo);
   const nome = TIPOS_OPERACAO[tipo].nome;
-  const imprimir = () => void imprimirHtml(sequenciaHtml(lista, nome, marca, usuario), `Sequência das atividades ${nome}`)
+  const imprimir = () => void imprimirHtml(sequenciaHtml(lista, nome, marca, usuario), `Sequência das atividades · ${nome}`)
     .catch(e => notify('Não deu para imprimir', e instanceof Error ? e.message : 'Tente de novo.'));
   /** Nome em edição direto no bloco (vale para a atividade em todo o módulo: cronômetro, relatórios e histórico). */
   const [editando, setEditando] = useState<{ id: string; nome: string } | null>(null);

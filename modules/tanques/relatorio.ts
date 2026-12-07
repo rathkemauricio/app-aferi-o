@@ -6,6 +6,9 @@ import { dataBR, fmtL, fmtSinal, type Medicao, resumo } from './model';
 const AZUL = '#0f1f3d'; // azul-marinho da marca
 
 /** Relatório da medição (A4 paisagem): tanques medidos + conferência por combustível (venda unificada) + total geral. */
+/** Título impresso no topo do PDF da conferência (e nome do arquivo), com a data da medição. */
+export const tituloMedicao = (m: Pick<Medicao, 'data'>, filialNome: string) => `Conferência de estoque de combustíveis · ${filialNome} · ${dataBR(m.data)}`;
+
 export function relatorioHtml(m: Medicao, filialNome: string, nomeComb: (id: string) => string) {
   const r = resumo(m);
   const n = (v: number | null) => fmtL(v);
@@ -19,7 +22,7 @@ h2{font-size:12.5px;margin:12px 0 4px;color:${AZUL}}table{width:100%;border-coll
 .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.neg{color:#c0262d}.pos{color:#a86400}.tot td{font-weight:700;background:#eef4f6;border-top:2px solid ${AZUL}}
 .obs{white-space:pre-wrap;border:1px solid #e3e6ec;border-radius:6px;padding:6px;min-height:24px}.ass{display:flex;gap:40px;margin-top:34px}.ass div{flex:1;border-top:1px solid #1b2230;padding-top:4px;text-align:center}
 .nota{color:#5b6475;font-size:10px;margin-top:6px}.peq{color:#5b6475;font-size:9px}</style></head><body>
-<h1>Conferência de estoque de combustíveis · ${esc(filialNome)}</h1>
+<h1>${esc(tituloMedicao(m, filialNome))}</h1>
 <div class="sub">Data ${dataBR(m.data)}${m.medido_em ? ` · finalizada em ${new Date(m.medido_em).toLocaleString('pt-BR')}` : ''} · Responsável: ${esc(m.responsavel_nome || '—')} · Emitido em ${new Date().toLocaleString('pt-BR')}</div>
 <h2>Conferência por combustível</h2>
 <table><tr><th>Combustível</th><th>Tanques</th><th class="n">Litros medidos</th><th class="n">Venda</th><th class="n">Total</th><th class="n">Informada</th><th class="n">Recebimento</th><th class="n">Resultado final</th><th class="n">% da venda</th></tr>${conferencia}</table>

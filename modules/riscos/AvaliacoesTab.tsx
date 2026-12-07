@@ -10,13 +10,14 @@ import { Button, Card, ChoiceChips, confirmAction, EmptyState, notify, Sheet } f
 import { space } from '../../ui/theme';
 import { type ModeloChecklist, tituloCurto } from '../auditoria/model';
 import { modelosCol } from '../auditoria/store';
+import { AnaliseIARede, type AnaliseRede, iaRedeHtml, montarDadosRede } from './AnaliseIARede';
 import { aplicarAvaliacao, unidadeDaFilial } from './avaliacoes';
 import {
   type Avaliacao, avaliar, criterioDoRequisito, type CritAud, CRITS_AUD, ESCALAS, type Fontes, intervalo, periodoDe, periodosAte, periodosDoAno,
   rotuloPeriodo, ROTULO_CRIT_AUD, temDados, type TipoPeriodo, TIPOS,
 } from './integracao';
 import { COR_CLASSE, corNivel, CRITS, fmtNota, MATRIZ, notaFaixa } from './model';
-import { relatorioAvaliacoesHtml } from './relatorioAvaliacoes';
+import { relatorioAvaliacoesHtml, tituloAvaliacoes } from './relatorioAvaliacoes';
 import { type DadosRiscos, nomeUnidade } from './store';
 import { EtiquetaClasse, Kpis, useEstilos } from './ui';
 
@@ -35,6 +36,8 @@ export default function AvaliacoesTab({ d, fontes }: { d: DadosRiscos; fontes: F
   const [aberta, setAberta] = useState<string | null>(null);
   const [mapeamento, setMapeamento] = useState(false);
   const somenteLeitura = ehSomenteLeitura();
+  /** Última análise com IA pronta do período (vai junto no PDF). */
+  const [ia, setIa] = useState<AnaliseRede | null>(null);
 
   const trocarTipo = (tp: TipoPeriodo) => { setTipo(tp); setPeriodo(ano === anoAtual ? periodoDe(hoje, tp) : periodosDoAno(ano, tp).slice(-1)[0]); };
   const trocarAno = (a: number) => { setAno(a); setPeriodo(a === anoAtual ? periodoDe(hoje, tipo) : periodosDoAno(a, tipo).slice(-1)[0]); };
@@ -70,7 +73,7 @@ export default function AvaliacoesTab({ d, fontes }: { d: DadosRiscos; fontes: F
   };
   const pdf = async () => {
     try {
-      await imprimirHtml(relatorioAvaliacoesHtml({ tipo, periodo, periodos: serie, linhas: linhas.map(l => ({ nome: l.nome, atual: l.atual, serie: l.serie })), rede, marca }), `Mapa de Risco ${rotuloPeriodo(periodo)}`, true);
+      await imprimirHtml(relatorioAvaliacoesHtml({ tipo, periodo, periodos: serie, linhas: linhas.map(l => ({ nome: l.nome, atual: l.atual, serie: l.serie })), rede, marca, ia: ia && ia.periodo === periodo ? iaRedeHtml(ia) : undefined }), tituloAvaliacoes(tipo, periodo), true);
     } catch (e) { notify('Erro ao gerar o relatório', e instanceof Error ? e.message : ''); }
   };
 
@@ -97,6 +100,9 @@ export default function AvaliacoesTab({ d, fontes }: { d: DadosRiscos; fontes: F
           <Text style={t.label}>Evolução da nota média da rede</Text>
           <GraficoEvolucao pontos={rede} />
         </Card>
+
+        <AnaliseIARede tipo={tipo} periodo={periodo} onUltima={setIa}
+          montar={() => montarDadosRede({ tipo, periodo, periodos: serie, linhas, rede, fontes, unidades: d.unidades })} />
 
         <View style={s.wrap}>
           <Button title="Relatório com gráficos (PDF)" icon={FilePdfIcon} variant="secondary" style={{ flexGrow: 1 }} onPress={() => void pdf()} />

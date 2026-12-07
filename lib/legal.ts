@@ -4,7 +4,7 @@
  * código inicial da web de todo mundo). Ao mudar um texto, atualize ATUALIZADO_EM (a data aparece no topo das páginas).
  * Ao ligar um serviço novo que recebe dados (provedor, integração, IA), inclua-o em "Com quem compartilhamos".
  */
-export const ATUALIZADO_EM = '2 de dezembro de 2026';
+export const ATUALIZADO_EM = '7 de dezembro de 2026';
 export const CONTATO_PRIVACIDADE = 'mauriciotestesdev@gmail.com';
 export const FORO = 'Santa Cruz do Sul, RS';
 
