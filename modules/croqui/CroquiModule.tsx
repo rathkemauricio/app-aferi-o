@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentRef, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../lib/auth';
@@ -9,7 +9,7 @@ import { isSyncEnabled, useCollection } from '../../lib/sync';
 import { imprimirHtml } from '../../lib/util';
 import {
   ArrowClockwiseIcon, ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowsInIcon, ArrowsOutIcon, ArrowUpIcon, CheckIcon, CopySimpleIcon, CubeIcon, DownloadSimpleIcon, DropIcon, FilePdfIcon, MapTrifoldIcon,
-  GasPumpIcon, GridFourIcon, MagnifyingGlassIcon, MagnifyingGlassMinusIcon, MagnifyingGlassPlusIcon, PencilSimpleIcon, ResetIcon, StorefrontIcon, TrashIcon, WarningCircleIcon,
+  GasPumpIcon, GridFourIcon, MagnifyingGlassIcon, MagnifyingGlassMinusIcon, MagnifyingGlassPlusIcon, PencilSimpleIcon, ResetIcon, StorefrontIcon, SwapIcon, TrashIcon, WarningCircleIcon, XIcon,
 } from '../../ui/icons';
 import { Button, Card, ChoiceChips, confirmAction, EmptyState, Field, IconButton, ListRow, notify, SectionHeader, Sheet, StatusPill } from '../../ui/kit';
 import { createTypography, pageMaxWidth, radius, space, ThemeContext, type ThemeColors } from '../../ui/theme';
@@ -25,6 +25,14 @@ import {
 
 /** Bomba ou tanque que vem do cadastro (Aferições → Filiais; Conferência de Estoque → Tanques): no croqui só muda de posição. */
 const espelhada = (i: Item) => (T[i.type]?.k === 'b' || T[i.type]?.k === 't') && !!i.ref;
+/** Nome do elemento para listas e avisos: "Bomba 3", "Tanque 2", "Loja (Conveniência)"… */
+function nomeItem(i: Item) {
+  const tipo = T[i.type]?.n ?? i.type;
+  const rot = i.label.trim();
+  if (T[i.type]?.k === 'b') return rot ? (/bomba/i.test(rot) ? rot : `Bomba ${rot}`) : `Bomba (${tipo})`;
+  if (T[i.type]?.k === 't') return rot ? (/tanque/i.test(rot) ? rot : `Tanque ${rot}`) : 'Tanque';
+  return rot && rot !== tipo ? `${rot} (${tipo})` : tipo;
+}
 
 export default function CroquiModule() {
   const router = useRouter();
@@ -67,6 +75,7 @@ export default function CroquiModule() {
   const [zoom, setZoom] = useState(1);
   const [ver3d, setVer3d] = useState(true); // visualização em 3D (maquete); editar é sempre na planta
   const [giro, setGiro] = useState<Vista>(0);
+  const [buscaEl, setBuscaEl] = useState(''); // procura na lista "Elementos no desenho"
   const [grade, setGrade] = useState(true);   // encaixe de 10 em 10; desligado = posição livre
   const [telaCheia, setTelaCheia] = useState(false);
   const [escolherFilial, setEscolherFilial] = useState(!params.filial);
@@ -85,6 +94,12 @@ export default function CroquiModule() {
   useEffect(() => { setSel(null); }, [filialId]);
 
   const item = items.find(i => i.id === sel) ?? null;
+  // Lista "Elementos no desenho": por grupo e nome, com a procura.
+  const noDesenho = useMemo(() => {
+    const q = buscaEl.trim().toLowerCase();
+    return items.filter(i => !q || `${nomeItem(i)} ${T[i.type]?.g ?? ''}`.toLowerCase().includes(q))
+      .sort((a, b) => (T[a.type]?.g ?? '').localeCompare(T[b.type]?.g ?? '', 'pt-BR') || nomeItem(a).localeCompare(nomeItem(b), 'pt-BR', { numeric: true }));
+  }, [items, buscaEl]);
   const commit = (next: Item[]) => { setItems(next); if (filial) saveFilialDoc<CroquiDoc>(filial.id, 'croqui', { items: next }); };
   const patch = (id: string, p: Partial<Item>) => commit(items.map(i => (i.id === id ? { ...i, ...p } : i)));
   const filhos = item ? filhosDaIlha(items, item) : [];
@@ -108,14 +123,26 @@ export default function CroquiModule() {
     commit(items.map(i => (ids.has(i.id) ? { ...i, x: clamp(i.x + dx, 0, VW), y: clamp(i.y + dy, 0, VH) } : i)));
   };
   // Bombas do cadastro não são excluídas nem duplicadas aqui: saem do croqui só quando saem do cadastro.
-  const excluir = () => {
-    if (!item || espelhada(item)) return;
-    const levar = filhos.filter(f => !espelhada(f));
-    const ficam = filhos.length - levar.length;
-    const remover = () => { const ids = new Set([item.id, ...levar.map(f => f.id)]); commit(items.filter(i => !ids.has(i.id))); setSel(null); };
+  const excluir = (alvo: Item | null = item) => {
+    if (!alvo) return;
+    if (espelhada(alvo)) { notify('Elemento do cadastro', `${nomeItem(alvo)} vem do cadastro da filial: sai do croqui quando sair do cadastro (${T[alvo.type]?.k === 't' ? 'Conferência de Estoque → Tanques' : 'Aferições → Filiais'}).`); return; }
+    const fs = filhosDaIlha(items, alvo);
+    const levar = fs.filter(f => !espelhada(f));
+    const ficam = fs.length - levar.length;
+    const remover = () => { const ids = new Set([alvo.id, ...levar.map(f => f.id)]); commit(items.filter(i => !ids.has(i.id))); if (sel && ids.has(sel)) setSel(null); };
     if (levar.length) confirmAction('Excluir a ilha?', `As ${levar.length} bomba(s) sem cadastro apoiadas nela também serão excluídas.${ficam ? ` As ${ficam} bomba(s) do cadastro continuam no desenho.` : ''}`, 'Excluir', remover);
     else remover();
   };
+  /** Troca o tipo do elemento (ex.: árvore → jardim), mantendo posição, rotação e rótulo. */
+  const trocarTipo = (type: string) => {
+    if (!item || espelhada(item) || item.type === type) return;
+    const novo = T[type];
+    const rotuloPadrao = !item.label.trim() || item.label === T[item.type]?.n;
+    patch(item.id, { type, ...(rotuloPadrao ? { label: novo?.n ?? item.label } : {}) });
+  };
+  /** Seleciona pelo nome (lista "Elementos no desenho") e sobe a tela até o painel do elemento. */
+  const rolagem = useRef<ComponentRef<typeof ScrollView>>(null);
+  const selecionar = (id: string) => { setSel(id); rolagem.current?.scrollTo({ y: 0, animated: true }); };
   const duplicar = () => {
     if (!item || espelhada(item)) return;
     const c = { ...item, id: novoItemId(), x: item.x + 30, y: item.y + 30 };
@@ -146,6 +173,7 @@ export default function CroquiModule() {
       const tag = (document.activeElement?.tagName ?? '').toUpperCase();
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
       if (e.key === 'Delete' || e.key === 'Backspace') excluir();
+      else if (e.key === 'Escape') setSel(null);
       else if (e.key.toLowerCase() === 'r') girar(90);
       else if (e.key.toLowerCase() === 'q') girar(-15);
       else if (e.key.toLowerCase() === 'e') girar(15);
@@ -178,7 +206,7 @@ export default function CroquiModule() {
         <Button title="Filial" icon={StorefrontIcon} variant="secondary" size="sm" onPress={() => setEscolherFilial(true)} />
       </View>
 
-      <ScrollView contentContainerStyle={s.content} scrollEnabled={!arrastando} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={rolagem} contentContainerStyle={s.content} scrollEnabled={!arrastando} keyboardShouldPersistTaps="handled">
         {!filial ? (
           <EmptyState icon={StorefrontIcon} title="Nenhuma filial escolhida" text="Cada filial tem o seu croqui." action={{ label: 'Escolher filial', onPress: () => setEscolherFilial(true) }} />
         ) : <>
@@ -222,7 +250,7 @@ export default function CroquiModule() {
           {editando && <>
             {!items.length && <Button title="Começar com o modelo básico" icon={ResetIcon} variant="secondary" onPress={() => commit(modeloBasico())} />}
             <View style={s.row}>
-              <Text style={[t.caption, s.flex]}>Toque num elemento da paleta para adicioná-lo. Arraste no desenho para mover; a ilha leva as bombas junto. Com zoom, arraste em área vazia para deslizar.{Platform.OS === 'web' ? ' Teclado: setas movem, Q/E giram 15°, R gira 90°, Delete exclui.' : ''}</Text>
+              <Text style={[t.caption, s.flex]}>Toque num elemento da paleta para adicioná-lo. Arraste no desenho para mover; a ilha leva as bombas junto. Com zoom, arraste em área vazia para deslizar. Para achar um elemento pequeno ou escondido, use a lista "Elementos no desenho".{Platform.OS === 'web' ? ' Teclado: setas movem, Q/E giram 15°, R gira 90°, Delete exclui, Esc desmarca.' : ''}</Text>
               <Pressable onPress={() => setGrade(g => !g)} accessibilityRole="switch" accessibilityState={{ checked: grade }}
                 style={[s.toggle, grade && { borderColor: colors.accent, backgroundColor: colors.accentSoft }]}>
                 <GridFourIcon size={16} color={grade ? colors.accentText : colors.textMuted} />
@@ -232,6 +260,12 @@ export default function CroquiModule() {
 
             {item ? (
               <Card>
+                <View style={[s.row, { flexWrap: 'wrap' }]}>
+                  <Text style={[t.caption, s.flex]} numberOfLines={1}>Selecionado: <Text style={{ fontWeight: '800', color: colors.text }}>{nomeItem(item)}</Text></Text>
+                  {!espelhada(item) ? <Button title="Duplicar" icon={CopySimpleIcon} variant="secondary" size="sm" onPress={duplicar} /> : null}
+                  {!espelhada(item) ? <Button title="Excluir" icon={TrashIcon} variant="danger" size="sm" onPress={() => excluir()} /> : null}
+                  <IconButton icon={XIcon} label="Desmarcar elemento" onPress={() => setSel(null)} />
+                </View>
                 {espelhada(item) && T[item.type]?.k === 't' ? <>
                   <View style={s.row}>
                     <DropIcon size={18} color={colors.accentText} weight="duotone" />
@@ -256,8 +290,25 @@ export default function CroquiModule() {
                   {!item.bicosNum?.length ? <Text style={t.caption}>Nenhum bico cadastrado nesta bomba.</Text> : null}
                   <Text style={t.caption}>Número, bicos e combustíveis vêm do cadastro (Aferições → Filiais). Aqui você só posiciona e gira a bomba.</Text>
                 </> : <>
-                  <View style={s.row}><Text style={[t.section, s.flex]}>{T[item.type]?.n}</Text><IconButton icon={TrashIcon} tone="danger" label="Excluir item" onPress={excluir} /></View>
+                  <Text style={t.section}>{T[item.type]?.n}</Text>
                   <Field label="Rótulo" value={item.label} onChangeText={v => patch(item.id, { label: v })} />
+                  {T[item.type] && elementosDoGrupo(T[item.type].g).length > 1 ? (
+                    <View style={s.group}>
+                      <View style={s.row}><SwapIcon size={16} color={colors.textMuted} /><Text style={t.label}>Trocar por outro elemento ({T[item.type].g})</Text></View>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.palette}>
+                        {elementosDoGrupo(T[item.type].g).map(k => {
+                          const on = item.type === k;
+                          return (
+                            <Pressable key={k} onPress={() => trocarTipo(k)} accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={`Trocar por ${T[k].n}`}
+                              style={({ pressed }) => [s.pi, on && { borderColor: colors.accent, borderWidth: 2, backgroundColor: colors.accentSoft }, pressed && { opacity: 0.6 }]}>
+                              <IconeElemento xml={iconSvg(k)} />
+                              <Text style={s.piText} numberOfLines={2}>{T[k].n}</Text>
+                            </Pressable>
+                          );
+                        })}
+                      </ScrollView>
+                    </View>
+                  ) : null}
                   <View style={s.twoCol}>
                     <Field estavel label="Largura" style={s.flex} keyboardType="numeric" value={String(item.w)} onChangeText={v => patch(item.id, { w: Math.max(10, Math.min(1000, Number(v) || 10)) })} />
                     <Field estavel label="Altura" style={s.flex} keyboardType="numeric" value={String(item.h)} onChangeText={v => patch(item.id, { h: Math.max(10, Math.min(640, Number(v) || 10)) })} />
@@ -317,13 +368,37 @@ export default function CroquiModule() {
                   <IconButton icon={ArrowUpIcon} label="Mover para cima" onPress={() => mover(0, -passo)} />
                   <IconButton icon={ArrowDownIcon} label="Mover para baixo" onPress={() => mover(0, passo)} />
                   <IconButton icon={ArrowRightIcon} label="Mover para a direita" onPress={() => mover(passo, 0)} />
-                  <View style={s.flex} />
-                  {!espelhada(item) && <Button title="Duplicar" icon={CopySimpleIcon} variant="secondary" size="sm" onPress={duplicar} />}
                 </View>
               </Card>
             ) : null}
 
-            <SectionHeader title="Elementos" />
+            {items.length ? <>
+              <SectionHeader title={`Elementos no desenho (${items.length})`} />
+              {items.length > 8 ? <Field icon={MagnifyingGlassIcon} value={buscaEl} onChangeText={setBuscaEl} placeholder="Procurar elemento pelo nome ou rótulo" /> : null}
+              <Card style={s.listCard}>
+                {noDesenho.map((i, n) => {
+                  const on = i.id === sel;
+                  const doCadastro = espelhada(i);
+                  return (
+                    <View key={i.id} style={[s.row, { paddingHorizontal: space.sm, paddingVertical: 6, gap: space.sm }, n > 0 && s.divided, on && { backgroundColor: colors.accentSoft }]}>
+                      <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`Selecionar ${nomeItem(i)}`} onPress={() => selecionar(i.id)}
+                        style={({ pressed }) => [s.row, s.flex, { gap: space.sm, minHeight: 40 }, pressed && { opacity: 0.6 }]}>
+                        <View style={{ width: 30, height: 30 }}><IconeElemento xml={iconSvg(i.type)} /></View>
+                        <View style={s.flex}>
+                          <Text style={[t.body, on && { fontWeight: '800', color: colors.accentText }]} numberOfLines={1}>{nomeItem(i)}</Text>
+                          <Text style={t.caption} numberOfLines={1}>{T[i.type]?.g ?? 'Outros'}{doCadastro ? ' · do cadastro' : ''}</Text>
+                        </View>
+                      </Pressable>
+                      {doCadastro ? null : <IconButton icon={TrashIcon} tone="danger" label={`Excluir ${nomeItem(i)}`} onPress={() => excluir(i)} />}
+                    </View>
+                  );
+                })}
+                {!noDesenho.length ? <Text style={[t.caption, { padding: space.sm }]}>Nenhum elemento com esse nome.</Text> : null}
+              </Card>
+              <Text style={t.caption}>Toque no nome para selecionar (o elemento fica marcado no desenho e o painel de edição abre no alto). Bombas e tanques do cadastro só mudam de posição e rotação.</Text>
+            </> : null}
+
+            <SectionHeader title="Adicionar elementos" />
             <View style={s.row}>
               <GasPumpIcon size={16} color={colors.textMuted} />
               <Text style={[t.caption, s.flex]}>

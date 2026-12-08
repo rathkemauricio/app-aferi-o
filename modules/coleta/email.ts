@@ -110,11 +110,11 @@ export function relatorioEmail(o: EntradaEmail) {
   const difs = top.length ? tabela(`<tr>${th('Código')}${th('Produto')}${th('Sistema', true)}${th('Contado', true)}${th('Dif.', true)}${rel.temCusto ? th('R$ custo', true) : ''}</tr>`
     + top.map(l => `<tr>${td(esc(l.produto.codigo), false, `color:${SUAVE}`)}${td(esc(l.produto.nome))}${td(fmtQ(l.produto.saldo), true)}${td(fmtQ(l.qtd), true)}${td(`<b>${sinal(l.diferenca)}</b>`, true, `color:${l.diferenca < 0 ? COR_SITUACAO.faltas : COR_SITUACAO.sobras}`)}${rel.temCusto ? td(l.difCusto === null ? '—' : brl(l.difCusto), true) : ''}</tr>`).join('')) : '';
 
-  // Sobras de caixa autorizadas: abatidas das faltas no resultado final (só no relatório geral do inventário).
+  // Sobras de caixa autorizadas: abatidas das faltas só a preço de venda (só no relatório geral do inventário).
   const vCaixa = o.soDela ? 0 : valorSobraCaixa(inv);
   const quemCaixa = inv.sobra_caixa?.autorizado_por?.trim() || '—';
-  const finais = [rel.temCusto ? `custo ${brl(comSobraCaixa(rel.custo.resultado, inv))}` : '', rel.temVenda ? `venda ${brl(comSobraCaixa(rel.venda.resultado, inv))}` : ''].filter(Boolean).join(' · ');
-  const caixa = vCaixa ? `<div style="${FONTE};font-size:14px;color:${TEXTO};padding:4px 0">Sobras de caixa autorizadas pelo(a) <b>${esc(quemCaixa)}</b> R$: <b>${esc(brl(vCaixa).replace(/^R\$\s?/, ''))}</b></div>${finais ? `<div style="${FONTE};font-size:14px;color:${TEXTO};padding:2px 0">Resultado final (com as sobras de caixa descontadas das faltas): <b>${esc(finais)}</b></div>` : ''}` : '';
+  const finais = rel.temVenda ? brl(comSobraCaixa(rel.venda.resultado, inv)) : '';
+  const caixa = vCaixa ? `<div style="${FONTE};font-size:14px;color:${TEXTO};padding:4px 0">Sobras de caixa autorizadas pelo(a) <b>${esc(quemCaixa)}</b> R$: <b>${esc(brl(vCaixa).replace(/^R\$\s?/, ''))}</b></div>${finais ? `<div style="${FONTE};font-size:14px;color:${TEXTO};padding:2px 0">Resultado final a preço de venda (com as sobras de caixa descontadas das faltas): <b>${esc(finais)}</b></div>` : ''}` : '';
 
   const tempos = o.tempos.length ? o.tempos.map(x => `<div style="${FONTE};font-size:13px;color:${TEXTO};padding:2px 0">${o.tempos.length > 1 ? `<b>${esc(x.nome)}</b>: ` : ''}${esc(x.texto)}</div>`).join('') : '';
 

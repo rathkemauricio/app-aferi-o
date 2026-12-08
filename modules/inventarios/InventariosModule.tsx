@@ -245,11 +245,11 @@ function ListaInventarios({ unidade, filiais, todos, onVoltar, onAbrir }: { unid
               <View style={s.metricas}>
                 <Metrica label="Falta R$ (custo)" valor={fmtMoeda(r.faltas_rs)} tom={num(r.faltas_rs) ? 'ruim' : undefined} />
                 <Metrica label="Sobra R$ (custo)" valor={fmtMoeda(r.sobras_rs)} />
-                <Metrica label={r.sobra_caixa_rs ? 'Resultado final R$' : 'Resultado R$'} valor={fmtMoeda(r.resultado_rs)} tom={tomDe(num(r.resultado_rs))} />
+                <Metrica label="Resultado R$" valor={fmtMoeda(r.resultado_rs)} tom={tomDe(num(r.resultado_rs))} />
                 <Metrica label="Acurácia" valor={r.acuracia === null ? '—' : `${fmtNum(r.acuracia)}%`} />
                 <Metrica label="Eficiência" valor={r.eficiencia === null ? '—' : `${fmtNum(r.eficiencia)}%`} />
               </View>
-              {r.sobra_caixa_rs ? <Text style={t.caption}>Sobras de caixa autorizadas pelo(a) {r.sobra_caixa_por || '—'} R$: {fmtNum(r.sobra_caixa_rs, 2, 2)} · descontadas das faltas (resultado antes: {fmtMoeda(r.resultado_antes_caixa_rs)}).</Text> : null}
+              {r.sobra_caixa_rs ? <Text style={t.caption}>Sobras de caixa autorizadas pelo(a) {r.sobra_caixa_por || '—'} R$: {fmtNum(r.sobra_caixa_rs, 2, 2)} · descontadas só a preço de venda{r.resultado_venda_final_rs === null || r.resultado_venda_final_rs === undefined ? ' (sem preço de venda neste inventário)' : ` (resultado venda ${fmtMoeda(r.resultado_venda_rs)} → final ${fmtMoeda(r.resultado_venda_final_rs)})`}.</Text> : null}
             </Card>
           </Pressable>
         )}
@@ -439,9 +439,9 @@ function DetalheContagem({ inv, unidade, onVoltar }: { inv: Inventario; unidade:
         </View>
         {inv.sobra_caixa_rs ? (
           <View style={s.metricas}>
-            <Metrica label="Resultado R$ (custo)" valor={fmtMoeda(inv.resultado_antes_caixa_rs)} tom={tomDe(num(inv.resultado_antes_caixa_rs))} />
+            <Metrica label="Resultado R$ (venda)" valor={fmtMoeda(inv.resultado_venda_rs)} tom={tomDe(num(inv.resultado_venda_rs))} />
             <Metrica label={`Sobras de caixa (${inv.sobra_caixa_por || '—'})`} valor={fmtMoeda(inv.sobra_caixa_rs)} tom="bom" />
-            <Metrica label="Resultado final R$" valor={fmtMoeda(inv.resultado_rs)} tom={tomDe(num(inv.resultado_rs))} />
+            <Metrica label="Resultado final R$ (venda)" valor={fmtMoeda(inv.resultado_venda_final_rs)} tom={tomDe(num(inv.resultado_venda_final_rs))} />
           </View>
         ) : null}
         <Text style={t.caption}>{cats.length ? `${cats.length} categoria(s), do resultado gravado ao finalizar o inventário em Contagens. Para mudar, reabra o inventário lá.` : ''}</Text>

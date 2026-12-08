@@ -69,9 +69,12 @@ export async function registrarLeitura(c: Contagem, r: Rodada, codigo: string, q
   const col = coletasDe(c.inventario_id);
   const id = `${c.id}:${r}:${codigo}:${disp}`;
   const atual = col.get(id);
+  const agora = new Date().toISOString();
   col.put({
     id, inventario_id: c.inventario_id, contagem_id: c.id, rodada: r, codigo, dispositivo: disp,
     qtd: Math.max(0, (atual?.qtd ?? 0) + qtd), hist: ([[horaAgora(), qtd], ...(atual?.hist ?? [])] as [string, number][]).slice(0, 60),
+    // Data e hora da primeira e da última leitura (hora do aparelho: vale também sem internet).
+    primeira_em: atual?.primeira_em ?? (atual ? atual.updated_at ?? agora : agora), ultima_em: agora,
   });
 }
 

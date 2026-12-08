@@ -1,6 +1,6 @@
 import { dataBR, esc } from '../../lib/util';
 import { graficoCategoriasHtml, graficoSituacaoHtml } from './email';
-import { type Coleta, comSobraCaixa, type Consolidado, type Contagem, fmtDuracao, fmtQ, inicioContagem, type Inventario, percentualGeral, porCategoria, type Produto, relatorio, rotuloInv, tempoPausado, textoReaberturas, valorSobraCaixa } from './model';
+import { type Coleta, comSobraCaixa, type Consolidado, type Contagem, fmtDuracao, fmtQ, inicioContagem, type Inventario, percentualGeral, porCategoria, type Produto, relatorio, rotuloInv, tempoPausado, textoReaberturas, valorSobraCaixa, periodoLeituras } from './model';
 
 // Impressão (PDF) do inventário e das contagens — o mesmo documento no painel web e no app.
 // Letras maiores que as do relatório antigo (os itens saíam pequenos demais) e o detalhamento das faltas e
@@ -97,7 +97,7 @@ export function htmlRelatorioInventario(o: {
   tituloContagens: string;
   contagens: { nome: string; itens: number; sistema: number; contado: number; pct: number; corretos: number; divergentes: number; naoEncontrados: number;
     /** Início (horário de impressão do PDF de saldos) e tempo que ficou pausada. */
-    inicio?: string; pausado?: string;
+    inicio?: string; pausado?: string; primeira?: string; ultima?: string;
     /** Rodadas reabertas depois de finalizadas, com quem reabriu e quando (vazio = nenhuma). */
     reaberturas?: string }[];
   divergentes: LinhaDivergente[];
@@ -111,15 +111,15 @@ export function htmlRelatorioInventario(o: {
   const linhaCat = (x: Consolidado, tot = false) => `<tr${tot ? ' class="tot"' : ''}><td>${esc(x.nome)}</td><td class="n">${fmtQ(x.itens)}</td><td class="n">${fmtQ(x.sistema)}</td><td class="n">${fmtQ(x.contagem)}</td><td class="n">${fmtQ(x.faltas)}</td><td class="n">${fmtQ(x.sobras)}</td><td class="n${cor(x.resultado)}">${sinal(x.resultado)}</td><td class="n">${rs(x.custo.faltas, x.temCusto)}</td><td class="n">${rs(x.custo.sobras, x.temCusto)}</td><td class="n${cor(x.custo.resultado)}">${rs(x.custo.resultado, x.temCusto)}</td><td class="n">${rs(x.venda.faltas, x.temVenda)}</td><td class="n">${rs(x.venda.sobras, x.temVenda)}</td><td class="n${cor(x.venda.resultado)}">${rs(x.venda.resultado, x.temVenda)}</td><td class="n">${pct(x.acuracia)}</td><td class="n">${pct(x.eficiencia)}</td></tr>`;
   const comTempo = o.contagens.some(p => p.inicio !== undefined || p.pausado !== undefined);
   const comReab = o.contagens.some(p => !!p.reaberturas);
-  const contagens = o.contagens.map(p => `<tr><td>${esc(p.nome)}</td>${comTempo ? `<td>${esc(p.inicio ?? '—')}</td><td>${esc(p.pausado ?? '—')}</td>` : ''}${comReab ? `<td>${esc(p.reaberturas || '—')}</td>` : ''}<td class="n">${p.itens.toLocaleString('pt-BR')}</td><td class="n">${fmtQ(p.sistema)}</td><td class="n">${fmtQ(p.contado)}</td><td class="n"><b>${fmtQ(Math.round(p.pct * 1000) / 10)}%</b></td><td class="n">${p.corretos.toLocaleString('pt-BR')}</td><td class="n">${p.divergentes.toLocaleString('pt-BR')}</td><td class="n">${p.naoEncontrados.toLocaleString('pt-BR')}</td></tr>`).join('');
+  const contagens = o.contagens.map(p => `<tr><td>${esc(p.nome)}</td>${comTempo ? `<td>${esc(p.inicio ?? '—')}</td><td>${esc(p.primeira ?? '—')}</td><td>${esc(p.ultima ?? '—')}</td><td>${esc(p.pausado ?? '—')}</td>` : ''}${comReab ? `<td>${esc(p.reaberturas || '—')}</td>` : ''}<td class="n">${p.itens.toLocaleString('pt-BR')}</td><td class="n">${fmtQ(p.sistema)}</td><td class="n">${fmtQ(p.contado)}</td><td class="n"><b>${fmtQ(Math.round(p.pct * 1000) / 10)}%</b></td><td class="n">${p.corretos.toLocaleString('pt-BR')}</td><td class="n">${p.divergentes.toLocaleString('pt-BR')}</td><td class="n">${p.naoEncontrados.toLocaleString('pt-BR')}</td></tr>`).join('');
   return pagina(o.titulo, `
 <h1>${esc(o.titulo)}</h1><div class="sub">${esc(o.sub)}</div>
 <h2>Resumo</h2>${grade(o.resumo)}
 ${o.caixa ?? ''}
 ${o.graficos ?? ''}
 <h2>Resultado por categoria</h2><table class="cat"><thead><tr><th>Categoria</th><th class="n">Itens</th><th class="n">Sistema</th><th class="n">Contagem</th><th class="n">Falta</th><th class="n">Sobra</th><th class="n">Resultado</th><th class="n">Falta R$ custo</th><th class="n">Sobra R$ custo</th><th class="n">Result. R$ custo</th><th class="n">Falta R$ venda</th><th class="n">Sobra R$ venda</th><th class="n">Result. R$ venda</th><th class="n">Acurácia</th><th class="n">Eficiência</th></tr></thead><tbody>${o.categorias.map(x => linhaCat(x)).join('')}${linhaCat(o.total, true)}</tbody></table>
-<h2>${esc(o.tituloContagens)}</h2><table><thead><tr><th>Contagem</th>${comTempo ? '<th>Início</th><th>Tempo pausado</th>' : ''}${comReab ? '<th>Reaberturas</th>' : ''}<th class="n">Itens</th><th class="n">Sistema</th><th class="n">Contado</th><th class="n">Percentual</th><th class="n">Corretos</th><th class="n">Divergentes</th><th class="n">Não encontrados</th></tr></thead><tbody>${contagens}</tbody></table>
-<p class="nota">${comTempo ? 'Início = horário de impressão do PDF de saldos (o estoque congelado). Tempo pausado = soma das pausas da contagem. ' : ''}${comReab ? 'Reaberturas = rodadas reabertas depois de finalizadas (quem reabriu e quando). ' : ''}Acurácia = contagem ÷ estoque sistema × 100. Eficiência = (1 − (falta + sobra) ÷ estoque sistema) × 100. Valores em R$ = diferença × preço unitário de custo ou de venda dos PDFs da carga. O detalhamento das faltas e sobras está na folha seguinte.</p>
+<h2>${esc(o.tituloContagens)}</h2><table><thead><tr><th>Contagem</th>${comTempo ? '<th>Início</th><th>1ª leitura</th><th>Última leitura</th><th>Tempo pausado</th>' : ''}${comReab ? '<th>Reaberturas</th>' : ''}<th class="n">Itens</th><th class="n">Sistema</th><th class="n">Contado</th><th class="n">Percentual</th><th class="n">Corretos</th><th class="n">Divergentes</th><th class="n">Não encontrados</th></tr></thead><tbody>${contagens}</tbody></table>
+<p class="nota">${comTempo ? 'Início = horário de impressão do PDF de saldos (o estoque congelado). 1ª e última leitura = data e hora da primeira e da última coleta de itens na contagem. Tempo pausado = soma das pausas da contagem. ' : ''}${comReab ? 'Reaberturas = rodadas reabertas depois de finalizadas (quem reabriu e quando). ' : ''}Acurácia = contagem ÷ estoque sistema × 100. Eficiência = (1 − (falta + sobra) ÷ estoque sistema) × 100. Valores em R$ = diferença × preço unitário de custo ou de venda dos PDFs da carga. O detalhamento das faltas e sobras está na folha seguinte.</p>
 <div class="folha"><h1>${esc(tituloDetalhe(o.divergentes))}</h1><div class="sub">${esc(o.titulo)} · ${esc(o.sub)}</div>${tabelaDivergencias(o.divergentes)}</div>`);
 }
 
@@ -134,7 +134,8 @@ ${o.nota ? `<p class="nota">${esc(o.nota)}</p>` : ''}`);
 
 /**
  * Sobras de caixa autorizadas (linha de formulário: sem lançamento sai em branco para preencher à mão) e o resultado
- * final em R$, com o valor abatido das faltas: resultado final = resultado + sobras de caixa autorizadas.
+ * final a preço de venda, com o valor abatido das faltas: resultado final (venda) = resultado a venda + sobras de caixa.
+ * O resultado a custo não muda (regra do usuário, 08/12/2026).
  */
 function blocoSobraCaixa(inv: Inventario, t: Consolidado) {
   const v = valorSobraCaixa(inv);
@@ -144,14 +145,13 @@ function blocoSobraCaixa(inv: Inventario, t: Consolidado) {
   const linhas: Metrica[] = [
     ['Resultado R$ (custo)', t.temCusto ? brl(t.custo.resultado) : '—', cor(t.custo.resultado).trim()],
     ['Sobras de caixa autorizadas', v ? brl(v) : 'R$ ____________', v ? 'pos' : ''],
-    ['Resultado final R$ (custo)', fin(t.custo.resultado, t.temCusto), v && t.temCusto ? cor(comSobraCaixa(t.custo.resultado, inv)).trim() : ''],
     ['Resultado R$ (venda)', t.temVenda ? brl(t.venda.resultado) : '—', cor(t.venda.resultado).trim()],
     ['Resultado final R$ (venda)', fin(t.venda.resultado, t.temVenda), v && t.temVenda ? cor(comSobraCaixa(t.venda.resultado, inv)).trim() : ''],
   ];
   return `<h2>Sobras de caixa e resultado final</h2>
 <div class="cx">Sobras de caixa autorizadas pelo(a) <span class="campo">${quem ? esc(quem) : branco}</span> R$: <span class="campo valor">${v ? esc(brl(v).replace(/^R\$\s?/, '')) : branco}</span></div>
 <div style="margin-top:6px">${grade(linhas)}</div>
-<p class="nota">Resultado final = resultado do inventário + sobras de caixa autorizadas (o valor autorizado é descontado das faltas).${inv.sobra_caixa?.lancado_por ? ` Lançado no EasyAudit por ${esc(inv.sobra_caixa.lancado_por)}${inv.sobra_caixa.em ? ` em ${esc(new Date(inv.sobra_caixa.em).toLocaleString('pt-BR'))}` : ''}.` : ''}</p>`;
+<p class="nota">Resultado final (venda) = resultado a preço de venda + sobras de caixa autorizadas (o valor autorizado é descontado das faltas só a preço de venda; o resultado a custo não muda).${inv.sobra_caixa?.lancado_por ? ` Lançado no EasyAudit por ${esc(inv.sobra_caixa.lancado_por)}${inv.sobra_caixa.em ? ` em ${esc(new Date(inv.sobra_caixa.em).toLocaleString('pt-BR'))}` : ''}.` : ''}</p>`;
 }
 
 /** Título impresso no topo do PDF do inventário (e nome do arquivo): completo ou só das divergências. */
@@ -203,7 +203,8 @@ export function htmlDoInventario(o: {
     tituloContagens: soDela ? 'Resultado da contagem' : 'Resultado por contagem',
     contagens: rel.porContagem.map(p => {
       const n = p.contagem.pausas?.length ?? 0;
-      return { ...p, nome: `${p.contagem.nome}${p.contagem.cega ? ' (contagem cega)' : ''}`, inicio: dataHora(inicioContagem(inv)), pausado: n ? `${fmtDuracao(tempoPausado(p.contagem, fim))}${n > 1 ? ` (${n} pausas)` : ''}` : 'sem pausas', reaberturas: textoReaberturas(p.contagem) };
+      const lt = periodoLeituras(o.coletas, p.contagem.id);
+      return { ...p, nome: `${p.contagem.nome}${p.contagem.cega ? ' (contagem cega)' : ''}`, inicio: dataHora(inicioContagem(inv)), primeira: lt.primeira ? dataHora(lt.primeira) : '—', ultima: lt.ultima ? dataHora(lt.ultima) : '—', pausado: n ? `${fmtDuracao(tempoPausado(p.contagem, fim))}${n > 1 ? ` (${n} pausas)` : ''}` : 'sem pausas', reaberturas: textoReaberturas(p.contagem) };
     }),
     divergentes,
     caixa: soDela ? undefined : blocoSobraCaixa(inv, t),

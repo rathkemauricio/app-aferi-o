@@ -42,7 +42,7 @@ export type Inventario = SyncRow & {
   /** Quem abriu o inventário e quando (o banco grava; não muda depois). */
   criado_por_nome?: string | null;
   criado_em?: string | null;
-  /** Sobras de caixa autorizadas: o valor é abatido das faltas no resultado final em R$ (custo e venda). */
+  /** Sobras de caixa autorizadas: o valor é abatido das faltas só no resultado final a preço de VENDA (o custo não muda). */
   sobra_caixa?: SobraCaixa | null;
 };
 /** Sobras de caixa autorizadas pelo(a) responsável, com o valor e quem lançou no app. */
@@ -52,7 +52,10 @@ export const valorSobraCaixa = (inv: Pick<Inventario, 'sobra_caixa'>) => {
   const v = Number(inv.sobra_caixa?.valor ?? 0);
   return Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : 0;
 };
-/** Resultado em R$ depois de abater as sobras de caixa autorizadas (resultado negativo = falta). */
+/**
+ * Resultado a preço de VENDA depois de abater as sobras de caixa autorizadas (resultado negativo = falta).
+ * Regra do usuário (08/12/2026): as sobras de caixa descontam só do preço de venda; o resultado a custo fica como está.
+ */
 export const comSobraCaixa = (resultado: number, inv: Pick<Inventario, 'sobra_caixa'>) => Math.round((resultado + valorSobraCaixa(inv)) * 100) / 100;
 /** Base fixa de códigos de barra da filial (id = filial_id). Os itens ficam no servidor (ce_barras). */
 export type BaseBarras = SyncRow & { arquivo: string; itens: number; eans: number; importado_em: string | null };
@@ -142,7 +145,29 @@ export function fmtDuracao(ms: number) {
 /** Soma das leituras de um item numa rodada, feitas por um aparelho. `hist`: [hora, quantidade], mais recente primeiro. */
 export type Coleta = SyncRow & {
   inventario_id: string; contagem_id: string; rodada: Rodada; codigo: string; qtd: number; hist: [string, number][]; dispositivo: string;
+  /** Data e hora (do aparelho) da primeira e da última leitura do item; linhas antigas usam updated_at. */
+  primeira_em?: string | null; ultima_em?: string | null;
 };
+
+/** Primeira e última leitura de itens (data e hora) entre as coletas dadas (de uma contagem, se `contagemId`). */
+export function periodoLeituras(coletas: Coleta[], contagemId?: string): { primeira: string | null; ultima: string | null } {
+  let primeira: string | null = null, ultima: string | null = null;
+  for (const c of coletas) {
+    if (c.deleted_at || (contagemId && c.contagem_id !== contagemId)) continue;
+    const p = c.primeira_em ?? c.ultima_em ?? c.updated_at ?? null;
+    const u = c.ultima_em ?? c.updated_at ?? c.primeira_em ?? null;
+    if (p && (!primeira || Date.parse(p) < Date.parse(primeira))) primeira = p;
+    if (u && (!ultima || Date.parse(u) > Date.parse(ultima))) ultima = u;
+  }
+  return { primeira, ultima };
+}
+/** "1ª leitura 08/12/2026 08:40 · última leitura 08/12/2026 11:02" (vazio sem leituras). */
+export function textoLeituras(coletas: Coleta[], contagemId?: string) {
+  const { primeira, ultima } = periodoLeituras(coletas, contagemId);
+  if (!primeira || !ultima) return '';
+  const f = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return `1ª leitura ${f(primeira)} · última leitura ${f(ultima)}`;
+}
 
 export const ROTULO_CLASSE: Record<ClasseContagem, string> = { completa: 'Pista e Conveniência', pista: 'Pista', conveniencia: 'Conveniência', mista: 'Pista e Conveniência' };
 export const ROTULO_RODADA: Record<StatusRodada, string> = { aguardando: 'Aguardando', andamento: 'Em andamento', finalizada: 'Finalizada' };

@@ -21,8 +21,9 @@ import { useVoltarSemBotao } from '../../ui/voltar';
 import {
   bateBusca, categoriasDe, categoriasDoArquivo, podeSobra, rotuloSemSaldo, normalizar, progressoPorCategoria, type ClasseContagem, type Contagem, concluida, detalheContagem, type LinhaDetalhe, porCategoria, escopo, finalizarRodada, fmtQ, type Inventario, itensDaRodada, motivo, type Produto,
   percentualContagem, percentualGeral, proximoCodigo, quantidades, rotuloInv, podeReabrirRodada, reabrirRodada, relatorio, resultadoCsv, resumoRodada, type Rodada, ROTULO_CLASSE, ROTULO_RODADA,
-  rodadaAtual, situacaoNaRodada, type StatusRodada, textoReaberturas, uid, ultimaRodadaComItens, alternarPausa, fmtDuracao, inicioContagem, pausaAberta, tempoPausado, type ResumoInventario, resumoDoInventario, comSobraCaixa, valorSobraCaixa,
+  rodadaAtual, situacaoNaRodada, type StatusRodada, textoReaberturas, uid, ultimaRodadaComItens, alternarPausa, fmtDuracao, inicioContagem, pausaAberta, tempoPausado, type ResumoInventario, resumoDoInventario, comSobraCaixa, valorSobraCaixa, textoLeituras,
 } from './model';
+import type { Coleta as LeituraColeta } from './model';
 import {
   apagarCopiaLocal, associarEan, basesCol, escolherClasse, useClassesEscolhidas, carregarErp, limparCopiasAntigas, salvarNoServidor, coletasDe, contagensCol, enviarResultadoErp, escolherArquivoErp, gravarBarras, idDispositivo, indiceLeitura, itensDoCodigo, inventariosCol, registrarLeitura, statusErp, useColeta, useColetas, useProdutos,
 } from './store';
@@ -502,10 +503,13 @@ function useAgora(ligado: boolean, passo = 30000) {
 /** Até quando contam as pausas: agora, ou o encerramento do inventário. */
 const fimDasPausas = (inv: Inventario, agora: number) => (inv.status === 'encerrado' && inv.encerrado_em ? Date.parse(inv.encerrado_em) : agora);
 /** "Início 20/11/2026 08:32 (horário de impressão do PDF de saldos) · pausada 25 min em 2 pausas · 1ª reaberta por Ana em 04/12 10:32". */
-function textoTempo(ct: Contagem, inv: Inventario, agora: number, curto = false) {
+function textoTempo(ct: Contagem, inv: Inventario, agora: number, curto = false, coletas?: LeituraColeta[]) {
   const n = ct.pausas?.length ?? 0;
   const origem = curto ? '' : inv.saldo_em ? ' (horário de impressão do PDF de saldos)' : ' (carga do arquivo de saldos)';
   const partes = [`Início ${dataHora(inicioContagem(inv))}${origem}`];
+  // Primeira e última leitura de itens desta contagem (data e hora).
+  const leituras = coletas ? textoLeituras(coletas, ct.id) : '';
+  if (leituras) partes.push(leituras);
   if (n) partes.push(`pausada ${fmtDuracao(tempoPausado(ct, fimDasPausas(inv, agora)))}${n > 1 ? ` em ${n} pausas` : ''}`);
   else if (!curto) partes.push('sem pausas');
   const reab = textoReaberturas(ct);
@@ -1116,7 +1120,7 @@ function ContagemTela({ c: ct, inv, dados, tela: telaPedida, nav }: { c: Contage
         ))}
       </View>
       {!produtos ? <Carregando texto="Carregando os itens…" />
-        : tela.aba === 'detalhe' ? (verSaldo ? <Detalhamento ct={ct} produtos={produtos} q={q} inv={inv} filial={nomeFilial(dados, inv.filial_id)} />
+        : tela.aba === 'detalhe' ? (verSaldo ? <Detalhamento ct={ct} produtos={produtos} q={q} inv={inv} filial={nomeFilial(dados, inv.filial_id)} coletas={col.list} />
           : <Corpo><EmptyState icon={EyeSlashIcon} title="Contagem cega" text="As sobras e as faltas aparecem aqui quando a contagem terminar. Até lá, conte sem o saldo do Petros." /></Corpo>)
         : tela.aba === 'itens' ? (
           <View style={{ flex: 1 }}>
@@ -1130,7 +1134,7 @@ function ContagemTela({ c: ct, inv, dados, tela: telaPedida, nav }: { c: Contage
               ListHeaderComponent={<View style={{ gap: space.md }}>
                 {rodadas}
                 {/* Coleta simples ligada: só a pesquisa, as informações básicas e os itens (sem tempo, filtros e dicas). */}
-                {coletaSimplesAtiva ? null : <Text style={[k.cap, { color: c.textMuted }]}>{textoTempo(ct, inv, agora)}</Text>}
+                {coletaSimplesAtiva ? null : <Text style={[k.cap, { color: c.textMuted }]}>{textoTempo(ct, inv, agora, false, col.list)}</Text>}
                 <Field icon={MagnifyingGlassIcon} value={busca} onChangeText={setBusca} placeholder="Pesquisar item: nome, código ou código de barras" />
                 {coletaSimplesAtiva ? null : <FiltroSituacao valor={filtro} onChange={setFiltro} n={nSit} />}
                 {busca.trim() || filtro !== 'todos' ? <Text style={[k.cap, { color: c.textMuted }]}>{filtrada.length.toLocaleString('pt-BR')} de {lista.length.toLocaleString('pt-BR')} itens desta contagem</Text> : null}
@@ -1252,7 +1256,7 @@ function CadastrarCodigo({ ean, inventarioId, produtos, noEscopo, onClose, onFei
 }
 
 /** Detalhamento da contagem: cada item que deu falta ou sobra (ex.: "Coca-Cola 2L  −1"). */
-function Detalhamento({ ct, produtos, q, inv, filial }: { ct: Contagem; produtos: Produto[]; q: Map<string, [number | null, number | null, number | null]>; inv: Inventario; filial: string }) {
+function Detalhamento({ ct, produtos, q, inv, filial, coletas }: { ct: Contagem; produtos: Produto[]; q: Map<string, [number | null, number | null, number | null]>; inv: Inventario; filial: string; coletas: LeituraColeta[] }) {
   const c = useCores();
   const usuario = useUsuarioLogado();
   const agora = useAgora(!!ct.pausada);
@@ -1273,7 +1277,7 @@ function Detalhamento({ ct, produtos, q, inv, filial }: { ct: Contagem; produtos
     const divergentes: LinhaDivergente[] = [
       ...d.faltas.map(l => ({ ...l, situacao: 'Falta' })), ...d.sobras.map(l => ({ ...l, situacao: 'Sobra' })), ...d.naoColetados.map(l => ({ ...l, situacao: 'Não coletado' })),
     ];
-    const sub = `${filial}${ct.cega ? ' · Contagem cega' : ''}${inv.origem === 'filial' ? ' · Contagem aberta pela filial' : ''}${inv.criado_por_nome ? ` · Aberto por ${inv.criado_por_nome}` : ''} · Inventário ${rotuloInv(inv)} · Saldo do Petros de ${dataHora(inv.saldo_em ?? inv.erp_em)} · ${textoTempo(ct, inv, Date.now(), true)} · Emitido em ${new Date().toLocaleString('pt-BR')}${usuario ? ` · Responsável: ${usuario}` : ''}`;
+    const sub = `${filial}${ct.cega ? ' · Contagem cega' : ''}${inv.origem === 'filial' ? ' · Contagem aberta pela filial' : ''}${inv.criado_por_nome ? ` · Aberto por ${inv.criado_por_nome}` : ''} · Inventário ${rotuloInv(inv)} · Saldo do Petros de ${dataHora(inv.saldo_em ?? inv.erp_em)} · ${textoTempo(ct, inv, Date.now(), true, coletas)} · Emitido em ${new Date().toLocaleString('pt-BR')}${usuario ? ` · Responsável: ${usuario}` : ''}`;
     const titulo = `Itens divergentes · ${ct.nome} · ${rotuloInv(inv)}`;
     const html = htmlDivergencias({ titulo, sub, divergentes, nota: 'Vale a última quantidade coletada de cada item; item não coletado entra como falta.' });
     try { await imprimirHtml(html, titulo, true); } catch (e) { notify('Não foi possível gerar o PDF', e instanceof Error ? e.message : ''); }
@@ -1295,7 +1299,7 @@ function Detalhamento({ ct, produtos, q, inv, filial }: { ct: Contagem; produtos
           {kpi('Resultado R$ custo', t.temCusto ? brl(t.custo.resultado) : '—', t.custo.resultado < 0 ? c.danger : undefined)}
           {kpi('Resultado R$ venda', t.temVenda ? brl(t.venda.resultado) : '—', t.venda.resultado < 0 ? c.danger : undefined)}
         </View>
-        <Text style={[k.cap, { color: c.textMuted }]}>{textoTempo(ct, inv, agora)}</Text>
+        <Text style={[k.cap, { color: c.textMuted }]}>{textoTempo(ct, inv, agora, false, coletas)}</Text>
         <Text style={[k.cap, { color: c.textMuted }]}>{t.itens.toLocaleString('pt-BR')} itens · estoque sistema {fmtQ(t.sistema)} · contado {fmtQ(t.contagem)}{t.acuracia !== null ? ` · acurácia ${fmtQ(t.acuracia)}%` : ''}{t.eficiencia !== null ? ` · eficiência ${fmtQ(t.eficiencia)}%` : ''}. Vale a última quantidade coletada de cada item.</Text>
         {dados.length ? (
           <Pressable accessibilityRole="button" onPress={() => void imprimir()} style={[k.linha, k.acaoMini, { borderColor: c.borderStrong, alignSelf: 'flex-start' }]}>
@@ -2162,7 +2166,7 @@ function SobraCaixaCartao({ inv, rel, usuario, podeEditar }: { inv: Inventario; 
   const salvar = () => {
     if (lido > 0 && !quem.trim()) { notify('Informe quem autorizou', 'Escreva o nome de quem autorizou as sobras de caixa.'); return; }
     inventariosCol.put({ ...inv, sobra_caixa: lido > 0 ? { autorizado_por: quem.trim(), valor: Math.round(lido * 100) / 100, lancado_por: usuario || null, em: new Date().toISOString() } : null });
-    notify(lido > 0 ? 'Sobras de caixa gravadas' : 'Sobras de caixa retiradas', lido > 0 ? 'O valor foi descontado do resultado (tela, PDF e Inventários).' : '');
+    notify(lido > 0 ? 'Sobras de caixa gravadas' : 'Sobras de caixa retiradas', lido > 0 ? 'O valor foi descontado do resultado a preço de venda (tela, PDF e Inventários).' : '');
   };
   const v = valorSobraCaixa(inv);
   const linha = (rot: string, x: number) => (
@@ -2174,15 +2178,15 @@ function SobraCaixaCartao({ inv, rel, usuario, podeEditar }: { inv: Inventario; 
   return (
     <Cartao>
       <Text style={[k.cTit, { color: c.text }]}>Sobras de caixa autorizadas</Text>
-      <Text style={[k.cap, { color: c.textMuted }]}>O valor autorizado é descontado das faltas: resultado final = resultado + sobras de caixa. Sai no PDF e no e-mail como "Sobras de caixa autorizadas pelo(a) ___ R$: ___".</Text>
+      <Text style={[k.cap, { color: c.textMuted }]}>O valor autorizado é descontado das faltas só a preço de venda: resultado final (venda) = resultado a venda + sobras de caixa. O resultado a custo não muda. Sai no PDF e no e-mail como "Sobras de caixa autorizadas pelo(a) ___ R$: ___".</Text>
       <View style={[k.linha, { flexWrap: 'wrap', alignItems: 'flex-end' }]}>
         <View style={{ flexGrow: 2, flexBasis: 200 }}><Field label="Autorizadas pelo(a)" value={quem} onChangeText={setQuem} placeholder="Nome de quem autorizou" editable={!leitura} /></View>
         <View style={{ flexGrow: 1, flexBasis: 120 }}><Field label="R$" value={valor} onChangeText={setValor} placeholder="0,00" keyboardType="decimal-pad" editable={!leitura} /></View>
       </View>
       {!leitura && mudou ? <Pressable accessibilityRole="button" onPress={salvar} style={[k.linha, k.acaoMini, { borderColor: P.acao, backgroundColor: P.acao, alignSelf: 'flex-start' }]}><FloppyDiskIcon size={16} color={P.acaoTxt} /><Text style={[k.b, { color: P.acaoTxt }]}>Gravar sobras de caixa</Text></Pressable> : null}
       {v ? <View style={{ gap: 2, paddingTop: 6, borderTopWidth: 1, borderTopColor: c.border }}>
-        {rel.temCusto ? linha('Resultado final R$ (custo)', comSobraCaixa(rel.custo.resultado, inv)) : null}
-        {rel.temVenda ? linha('Resultado final R$ (venda)', comSobraCaixa(rel.venda.resultado, inv)) : null}
+        {rel.temVenda ? linha('Resultado final R$ (venda)', comSobraCaixa(rel.venda.resultado, inv))
+          : <Text style={[k.cap, { color: c.warning }]}>Este inventário não tem preço de venda: as sobras de caixa ficam registradas, mas não há resultado a venda para descontar.</Text>}
         {atual?.lancado_por ? <Text style={[k.cap, { color: c.textMuted }]}>Lançado por {atual.lancado_por}{atual.em ? ` em ${new Date(atual.em).toLocaleString('pt-BR')}` : ''}.</Text> : null}
       </View> : null}
     </Cartao>
@@ -2226,7 +2230,7 @@ function Relatorio({ inv, dados, nav, divergentes, contagem: soDela }: { inv: In
   const [copiado, setCopiado] = useState<string | null>(null);
   const copiarEmail = async () => {
     if (!rel) return;
-    const tempos = contagens.map(ct => ({ nome: ct.nome, texto: textoTempo(ct, inv, Date.now(), contagens.length > 1) }));
+    const tempos = contagens.map(ct => ({ nome: ct.nome, texto: textoTempo(ct, inv, Date.now(), contagens.length > 1, col.list) }));
     const geral = !soDela && produtos ? percentualGeral(produtos, contagens, col.list) : null;
     try {
       const como = await copiarParaEmail(relatorioEmail({ inv, filialNome: filial, usuario, soDela: soDela?.nome, rel, geral, tempos }));
@@ -2325,11 +2329,11 @@ function Relatorio({ inv, dados, nav, divergentes, contagem: soDela }: { inv: In
             );
           })()}
           <Cartao>
-            <Text style={[k.cTit, { color: c.text }]}>{soDela ? 'Início e pausas' : 'Início e pausas das contagens'}</Text>
+            <Text style={[k.cTit, { color: c.text }]}>{soDela ? 'Início, leituras e pausas' : 'Início, leituras e pausas das contagens'}</Text>
             {contagens.map(ct => (
               <View key={ct.id} style={{ paddingVertical: 4 }}>
                 {!soDela ? <Text style={[k.cTxt, k.b, { color: c.text }]}>{ct.nome}</Text> : null}
-                <Text style={[k.cap, { color: c.textMuted }]}>{textoTempo(ct, inv, Date.now(), contagens.length > 1)}</Text>
+                <Text style={[k.cap, { color: c.textMuted }]}>{textoTempo(ct, inv, Date.now(), contagens.length > 1, col.list)}</Text>
               </View>
             ))}
             <Text style={[k.cap, { color: c.textMuted }]}>O início de cada contagem é o horário de impressão que vem no PDF de saldos (o momento do estoque congelado).</Text>

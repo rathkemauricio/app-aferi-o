@@ -27,7 +27,8 @@ export type Inventario = SyncRow & Valores & {
    */
   contagem_id?: string; categorias_contagem?: ResumoCategoria[]; sem_quantidades?: boolean;
   /** Sobras de caixa autorizadas no inventário da Contagem (já descontadas das faltas em resultado_rs) e quem autorizou. */
-  sobra_caixa_rs?: number; sobra_caixa_por?: string; resultado_antes_caixa_rs?: number;
+  /** Sobras de caixa autorizadas (Contagens): descontadas só do resultado a preço de venda. */
+  sobra_caixa_rs?: number; sobra_caixa_por?: string; resultado_venda_rs?: number | null; resultado_venda_final_rs?: number | null;
 };
 export type Categoria = SyncRow & Valores & {
   cau_id: number; empresa: string; classe: string; ativo: boolean; origem: 'historico' | 'manual';
@@ -70,11 +71,15 @@ export function linhaDaContagem(i: InventarioColeta, filiais: Filial[]): Inventa
     ativo: true, origem: 'contagem', criado_por_nome: i.criado_por_nome ?? undefined,
     sistema: r.sistema ?? 0, contagem: r.contagem ?? 0, faltas: r.faltas ?? 0, sobras: r.sobras ?? 0, resultado: r.resultado ?? 0,
     faltas_rs: positivo(r.faltas_rs) ?? 0, sobras_rs: r.sobras_rs ?? 0,
-    // Resultado final: as sobras de caixa autorizadas são descontadas das faltas.
-    resultado_rs: comSobraCaixa(r.resultado_rs ?? 0, i),
+    // Resultado a custo: as sobras de caixa não entram (elas descontam só do preço de venda).
+    resultado_rs: r.resultado_rs ?? 0,
     acuracia: r.acuracia, eficiencia: r.eficiencia,
     contagem_id: i.id, categorias_contagem: r.categorias, sem_quantidades: r.sistema === undefined,
-    ...(valorSobraCaixa(i) ? { sobra_caixa_rs: valorSobraCaixa(i), sobra_caixa_por: i.sobra_caixa?.autorizado_por ?? '', resultado_antes_caixa_rs: r.resultado_rs ?? 0 } : {}),
+    ...(valorSobraCaixa(i) ? {
+      sobra_caixa_rs: valorSobraCaixa(i), sobra_caixa_por: i.sobra_caixa?.autorizado_por ?? '',
+      resultado_venda_rs: r.resultado_venda_rs ?? null,
+      resultado_venda_final_rs: r.resultado_venda_rs === null || r.resultado_venda_rs === undefined ? null : comSobraCaixa(r.resultado_venda_rs, i),
+    } : {}),
   };
 }
 /** Chave de um inventário para contar quantos são (as linhas da base histórica de um inventário dividem o cau_id). */
