@@ -145,6 +145,26 @@ export async function imprimirHtml(bruto: string, titulo: string, paisagem = fal
   await Sharing.shareAsync(renomearPdf(file.uri, nome), { mimeType: 'application/pdf', dialogTitle: nome, UTI: 'com.adobe.pdf' });
 }
 
+/**
+ * Baixa um arquivo de texto (HTML, JSON…) com o nome dado: download no navegador; no celular grava no cache e abre
+ * a folha de compartilhamento (salvar em Arquivos, mandar no WhatsApp…).
+ */
+export async function baixarArquivo(nomeComExtensao: string, conteudo: string, mime: string) {
+  registrarEvento('exportou arquivo', nomeComExtensao); // rastreabilidade
+  if (Platform.OS === 'web') {
+    const url = URL.createObjectURL(new Blob([conteudo], { type: mime }));
+    const a = document.createElement('a');
+    a.href = url; a.download = nomeComExtensao; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return;
+  }
+  const arq = new File(Paths.cache, nomeComExtensao);
+  arq.create({ overwrite: true });
+  arq.write(conteudo);
+  if (!(await Sharing.isAvailableAsync())) throw new Error('O arquivo foi gerado, mas este aparelho não oferece compartilhamento de arquivos.');
+  await Sharing.shareAsync(arq.uri, { mimeType: mime, dialogTitle: nomeComExtensao });
+}
+
 /** O expo-print salva com um nome aleatório: copia para "<título>.pdf" (no cache) antes de compartilhar. */
 function renomearPdf(uri: string, nome: string) {
   try {

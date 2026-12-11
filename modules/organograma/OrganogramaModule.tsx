@@ -6,10 +6,10 @@ import { useAuth } from '../../lib/auth';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { ehSomenteLeitura } from '../../lib/sync';
 import {
-  ArrowClockwiseIcon, ArrowDownIcon, CloudCheckIcon, CloudSlashIcon, CopySimpleIcon, CubeIcon, FloppyDiskIcon, ListBulletsIcon,
+  ArrowClockwiseIcon, ArrowDownIcon, CloudCheckIcon, CloudSlashIcon, CopySimpleIcon, CubeIcon, DownloadSimpleIcon, FloppyDiskIcon, ListBulletsIcon,
   MagnifyingGlassIcon, PauseIcon, PencilSimpleIcon, PlayIcon, PlusIcon, TrashIcon, TreeStructureIcon,
 } from '../../ui/icons';
-import { Button, Card, ChoiceChips, confirmAction, EmptyState, Field, MarcaModulo, Sheet, StatusPill } from '../../ui/kit';
+import { Button, Card, ChoiceChips, confirmAction, EmptyState, Field, MarcaModulo, notify, Sheet, StatusPill } from '../../ui/kit';
 import { space } from '../../ui/theme';
 import { Carregando } from '../../ui/carregando';
 import { BotaoVoltar } from '../../ui/voltar';
@@ -18,6 +18,7 @@ import {
   type Cargo, COR_TOPO, descendentes, excluirCargo, type Indicador, type No, nomeArea, normalizar, novoIdCargo, PALETA, salvarCargo, TIPOS,
   useOrganograma,
 } from './model';
+import { baixarOrganograma } from './exportar';
 import { Palco3D } from './Palco3D';
 import type { ControlePalco } from './palco';
 
@@ -26,7 +27,7 @@ type Vista = '3d' | 'lista';
 export default function OrganogramaModule() {
   const router = useRouter();
   const { s, t, colors } = useEstilos();
-  const { isAdmin, filialConta } = useAuth();
+  const { isAdmin, filialConta, empresa } = useAuth();
   const org = useOrganograma();
   const { arvore } = org;
   const podeEditar = isAdmin && !filialConta && !ehSomenteLeitura();
@@ -36,6 +37,7 @@ export default function OrganogramaModule() {
   const [busca, setBusca] = useState('');
   const [girando, setGirando] = useState(true);
   const [editar, setEditar] = useState<Cargo | null>(null);
+  const [baixando, setBaixando] = useState(false);
   const controle = useRef<ControlePalco | null>(null);
 
   const no = sel ? arvore.porId.get(sel) : undefined;
@@ -59,6 +61,15 @@ export default function OrganogramaModule() {
     confirmAction('Excluir do organograma', abaixo ? `${n.nome} e ${abaixo} cargo(s) abaixo dele saem do organograma.` : `${n.nome} sai do organograma.`, 'Excluir', () => { excluirCargo(n); setSel(n.pai?.id ?? null); });
   };
 
+  /** Cópia do organograma de agora numa página HTML avulsa (abre no navegador, sem o app). */
+  const baixar = async () => {
+    if (baixando || !arvore.raiz) return;
+    setBaixando(true);
+    try { await baixarOrganograma(arvore, empresa?.nome ?? ''); }
+    catch (err) { notify('Não foi possível baixar', err instanceof Error ? err.message : String(err), { tom: 'erro' }); }
+    finally { setBaixando(false); }
+  };
+
   const syncPill = !isSupabaseConfigured ? null
     : org.status === 'error' ? <StatusPill icon={CloudSlashIcon} label="Sem sincronizar" tone="warning" /> : <StatusPill icon={CloudCheckIcon} label="Sincronizado" tone="success" />;
   const areas = arvore.raiz?.filhos ?? [];
@@ -72,6 +83,7 @@ export default function OrganogramaModule() {
           <Text style={[e.nome, { color: colors.text }]}>Organograma</Text>
           <Text style={t.caption}>{arvore.nos.length} cargos e setores · {areas.length} áreas</Text>
         </View>
+        {arvore.raiz ? <Button title={baixando ? 'Gerando…' : 'Baixar HTML'} icon={DownloadSimpleIcon} variant="secondary" size="sm" disabled={baixando} onPress={() => void baixar()} /> : null}
         {syncPill}
       </View>
       <View style={[e.barra, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
