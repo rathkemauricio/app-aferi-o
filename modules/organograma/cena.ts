@@ -15,6 +15,8 @@ export type MotorOrg = {
   filtrar: (area: string | null) => void;
   medida: (w: number, h: number) => void;
   girar: (dx: number, dy: number) => void;
+  /** Fim do arrasto: o giro continua um pouco (inércia) e para suave. */
+  soltar: () => void;
   aproximar: (fator: number) => void;
   tocar: (x: number, y: number) => string | null;
   vistaInicial: () => void;
@@ -28,6 +30,8 @@ const GAP = 5.2;
 const DISCO = [1.7, 1.35, 1.1, 0.95, 0.8, 0.7];
 const RAIO_BASE = [0, 7, 12, 16.5, 20.5, 24];
 const raioDisco = (n: number) => DISCO[Math.min(n, DISCO.length - 1)];
+const RESP_GESTO = 0.3, RESP_ANIM = 0.08;
+const limitaPhi = (p: number) => Math.min(2.9, Math.max(0.15, p));
 const difAngulo = (a: number, b: number) => ((((b - a + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
 
 /** Quebra o nome em até 2 linhas (sem medir: o Skia do celular não mede texto pela mesma API). */
@@ -77,10 +81,16 @@ export function criarMotorOrg(renderer: THREE.WebGLRenderer, opcoes: { reduzir: 
 
   // Câmera em órbita (como na página): ângulos, distância e alvo com transição suave.
   const casa = { theta: 0.55, phi: 1.12, dist: 52, alvo: new THREE.Vector3(0, -10, 0) };
+  // O gesto só mexe no destino (aTheta/aPhi/tDist/tAlvo); a câmera chega lá aos poucos a cada quadro, na mesma
+  // velocidade com 30, 60 ou 144 quadros por segundo. Assim eventos de mouse irregulares não viram trancos.
   let theta = casa.theta, phi = casa.phi, dist = casa.dist, tDist = dist;
-  let tTheta: number | null = null, tPhi: number | null = null;
+  let aTheta = theta, aPhi = phi;
+  let resposta = RESP_GESTO; // quanto do caminho a câmera anda por quadro de 60 Hz
+  let vTheta = 0, vPhi = 0, arrastando = false, ultimoGesto = 0;
   const alvo = casa.alvo.clone(), tAlvo = alvo.clone();
   let giro = !opcoes.reduzir;
+  /** Leva a câmera até um ângulo pelo caminho mais curto, numa transição mais lenta (seleção, vistas prontas). */
+  const irPara = (th: number, ph: number) => { aTheta = theta + difAngulo(theta, th); aPhi = ph; vTheta = vPhi = 0; resposta = RESP_ANIM; };
 
   const limpar = () => {
     objetos.forEach(o => {
@@ -194,7 +204,7 @@ export function criarMotorOrg(renderer: THREE.WebGLRenderer, opcoes: { reduzir: 
       giro = false;
       tAlvo.copy(v.pos); tDist = Math.min(tDist, 32);
       const n = arvore.porId.get(id!);
-      if (n && n.nivel > 0) { tTheta = Math.atan2(v.pos.z, v.pos.x); tPhi = 1.25; }
+      if (n && n.nivel > 0) irPara(Math.atan2(v.pos.z, v.pos.x), 1.25);
     } else tAlvo.copy(casa.alvo);
     estilo();
   }
@@ -207,12 +217,23 @@ export function criarMotorOrg(renderer: THREE.WebGLRenderer, opcoes: { reduzir: 
   }
 
   const inicio = Date.now();
+  let antes = 0;
+  /** Fração do caminho a andar neste quadro, para uma resposta `k` dada a 60 Hz. */
+  const passo = (k: number, f: number) => 1 - Math.pow(1 - k, f);
   function quadro() {
-    if (giro && !sel) theta += 0.0016;
-    if (tTheta !== null) theta += difAngulo(theta, tTheta) * 0.08;
-    if (tPhi !== null) phi += (tPhi - phi) * 0.08;
-    if (tTheta !== null && tPhi !== null && Math.abs(difAngulo(theta, tTheta)) < 0.002 && Math.abs(tPhi - phi) < 0.002) tTheta = tPhi = null;
-    alvo.lerp(tAlvo, 0.08); dist += (tDist - dist) * 0.1;
+    const agora = Date.now();
+    const f = antes ? Math.min(6, Math.max(0.25, (agora - antes) / (1000 / 60))) : 1; // quadros de 60 Hz passados
+    antes = agora;
+    if (giro && !sel) aTheta += 0.0016 * f;
+    if (!arrastando && (vTheta || vPhi)) {
+      aTheta += vTheta * f; aPhi = limitaPhi(aPhi + vPhi * f);
+      const atrito = Math.pow(0.9, f); vTheta *= atrito; vPhi *= atrito;
+      if (Math.abs(vTheta) < 1e-5 && Math.abs(vPhi) < 1e-5) vTheta = vPhi = 0;
+    }
+    const k = passo(resposta, f);
+    theta += (aTheta - theta) * k; phi += (aPhi - phi) * k;
+    if (resposta !== RESP_GESTO && Math.abs(aTheta - theta) < 0.002 && Math.abs(aPhi - phi) < 0.002) resposta = RESP_GESTO;
+    alvo.lerp(tAlvo, passo(0.08, f)); dist += (tDist - dist) * passo(0.14, f);
     camera.position.set(alvo.x + dist * Math.sin(phi) * Math.cos(theta), alvo.y + dist * Math.cos(phi), alvo.z + dist * Math.sin(phi) * Math.sin(theta));
     camera.lookAt(alvo);
     const v = sel ? vis.get(sel) : undefined;
@@ -229,10 +250,21 @@ export function criarMotorOrg(renderer: THREE.WebGLRenderer, opcoes: { reduzir: 
       enquadrar();
       if (!medido) { medido = true; dist = tDist = casa.dist; }
     },
-    girar: (dx, dy) => { giro = false; tTheta = tPhi = null; theta -= dx * 0.006; phi = Math.min(2.9, Math.max(0.15, phi - dy * 0.006)); },
+    girar: (dx, dy) => {
+      giro = false; arrastando = true; resposta = RESP_GESTO;
+      const gt = -dx * 0.006, gp = -dy * 0.006;
+      aTheta += gt; aPhi = limitaPhi(aPhi + gp);
+      // Velocidade para a inércia: média curta dos últimos movimentos (por quadro de 60 Hz).
+      const agora = Date.now(), f = Math.max(1, (agora - ultimoGesto) / (1000 / 60)); ultimoGesto = agora;
+      vTheta = vTheta * 0.4 + (gt / f) * 0.6; vPhi = vPhi * 0.4 + (gp / f) * 0.6;
+    },
+    soltar: () => {
+      arrastando = false;
+      if (Date.now() - ultimoGesto > 90) vTheta = vPhi = 0; // parou antes de soltar: sem inércia
+    },
     aproximar: f => { giro = false; tDist = Math.min(170, Math.max(10, tDist * f)); },
-    vistaInicial: () => { sel = null; tTheta = casa.theta; tPhi = casa.phi; tDist = casa.dist; tAlvo.copy(casa.alvo); estilo(); },
-    deCima: () => { giro = false; tPhi = 0.2; tTheta = -Math.PI / 2 + 0.001; tDist = Math.max(tDist, 48); },
+    vistaInicial: () => { sel = null; irPara(casa.theta, casa.phi); tDist = casa.dist; tAlvo.copy(casa.alvo); estilo(); },
+    deCima: () => { giro = false; irPara(-Math.PI / 2 + 0.001, 0.2); tDist = Math.max(tDist, casa.dist); },
     autoGiro: l => { giro = l; },
     destruir: () => { limpar(); renderer.dispose(); },
   };

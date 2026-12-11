@@ -93,7 +93,9 @@ export function Palco3D({ arvore, sel, area, onSelecionar, controle, onFalha }: 
         }
         ultimo = d;
       },
+      onPanResponderTerminate: () => { motor.current?.soltar(); },
       onPanResponderRelease: () => {
+        motor.current?.soltar();
         if (!multi && andou < 8 && Date.now() - inicio.t < 500 && motor.current) aoSel.current(motor.current.tocar(inicio.x, inicio.y));
       },
     });

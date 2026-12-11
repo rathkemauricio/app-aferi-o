@@ -26,7 +26,9 @@ export function Palco3D({ arvore, sel, area, onSelecionar, controle, onFalha }: 
       if (!vivo || !host) return;
       let renderer: InstanceType<typeof THREE.WebGLRenderer>;
       try { renderer = new THREE.WebGLRenderer({ antialias: true }); } catch { setEstado('sem-webgl'); falha.current?.(); return; }
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      // Resolução: até 2× em telas nítidas; baixa sozinha se o computador não der conta (quadros lentos seguidos).
+      let densidade = Math.min(window.devicePixelRatio || 1, 2);
+      renderer.setPixelRatio(densidade);
       const cv = renderer.domElement;
       Object.assign(cv.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', display: 'block', touchAction: 'none', cursor: 'grab', outline: 'none' });
       host.appendChild(cv);
@@ -40,9 +42,11 @@ export function Palco3D({ arvore, sel, area, onSelecionar, controle, onFalha }: 
       let andou = 0, pinca = 0;
       const pos = (e: PointerEvent) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
       const down = (e: PointerEvent) => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); andou = 0; if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinca = Math.hypot(a.x - b.x, a.y - b.y); } };
+      // Passar o mouse por cima: o teste do que está embaixo roda no máximo uma vez por quadro, nunca a cada evento.
+      let sobre: { x: number; y: number } | null = null, cursor = 'grab';
       const move = (e: PointerEvent) => {
         const p = ptrs.get(e.pointerId);
-        if (!p) { const q = pos(e); cv.style.cursor = m.tocar(q.x, q.y) ? 'pointer' : 'grab'; return; }
+        if (!p) { if (e.pointerType === 'mouse') sobre = pos(e); return; }
         const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; andou += Math.abs(dx) + Math.abs(dy);
         if (ptrs.size === 1 && andou > 4) m.girar(dx, dy);
         else if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; const n = Math.hypot(a.x - b.x, a.y - b.y); if (pinca) m.aproximar(pinca / n); pinca = n; }
@@ -50,13 +54,29 @@ export function Palco3D({ arvore, sel, area, onSelecionar, controle, onFalha }: 
       const up = (e: PointerEvent) => {
         const tinha = ptrs.delete(e.pointerId);
         if (ptrs.size < 2) pinca = 0;
+        if (ptrs.size === 0) m.soltar();
         if (tinha && andou < 6 && ptrs.size === 0) { const q = pos(e); aoSel.current(m.tocar(q.x, q.y)); }
       };
-      const cancel = (e: PointerEvent) => { ptrs.delete(e.pointerId); };
+      const cancel = (e: PointerEvent) => { ptrs.delete(e.pointerId); if (ptrs.size === 0) m.soltar(); };
+      const sair = () => { sobre = null; };
       const roda = (e: WheelEvent) => { e.preventDefault(); m.aproximar(Math.exp(e.deltaY * 0.0012)); };
       cv.addEventListener('pointerdown', down); cv.addEventListener('pointermove', move); cv.addEventListener('pointerup', up);
-      cv.addEventListener('pointercancel', cancel); cv.addEventListener('wheel', roda, { passive: false });
-      const laco = () => { m.quadro(); raf = requestAnimationFrame(laco); };
+      cv.addEventListener('pointercancel', cancel); cv.addEventListener('pointerleave', sair); cv.addEventListener('wheel', roda, { passive: false });
+      let antes = 0, lentos = 0;
+      const laco = (t: number) => {
+        raf = requestAnimationFrame(laco);
+        if (sobre && ptrs.size === 0) {
+          const c = m.tocar(sobre.x, sobre.y) ? 'pointer' : 'grab'; sobre = null;
+          if (c !== cursor) { cursor = c; cv.style.cursor = c; }
+        }
+        m.quadro();
+        // Mais de 40 quadros seguidos acima de 24 ms: um degrau a menos de resolução (até 1×).
+        if (antes && !document.hidden) {
+          lentos = t - antes > 24 ? lentos + 1 : Math.max(0, lentos - 2);
+          if (lentos > 40 && densidade > 1) { densidade = Math.max(1, densidade - 0.5); renderer.setPixelRatio(densidade); medir(); lentos = 0; }
+        }
+        antes = t;
+      };
       raf = requestAnimationFrame(laco);
       soltar = () => { ro.disconnect(); cv.removeEventListener('wheel', roda); cv.remove(); };
       setEstado('pronto');
