@@ -22,8 +22,9 @@ const ESTILO: Record<string, { cor: string; sigla: string; desenho: Desenho }> =
   agenda: { cor: '#2b6cb0', sigla: 'AGENDA', desenho: 'calendario' },
   coleta: { cor: '#1f7a8c', sigla: 'CONT', desenho: 'barras' },
   tanques: { cor: '#2c5f8a', sigla: 'TQ', desenho: 'tanque' },
+  organograma: { cor: '#5b4bb7', sigla: 'ORG', desenho: 'arvore' },
 };
-type Desenho = 'mapa' | 'planta' | 'rastros' | 'bomba' | 'lista' | 'prateleira' | 'calendario' | 'barras' | 'tanque';
+type Desenho = 'mapa' | 'planta' | 'rastros' | 'bomba' | 'lista' | 'prateleira' | 'calendario' | 'barras' | 'tanque' | 'arvore';
 export const estiloDoModulo = (id: string) => ESTILO[id] ?? { cor: '#3b4a5f', sigla: 'MÓDULO', desenho: 'mapa' as Desenho };
 
 const RAIO = 22;
@@ -68,6 +69,12 @@ function Traco({ tipo, tinta }: { tipo: Desenho; tinta: string }) {
     case 'tanque': return <G {...p}>
       <Rect x="25" y="55" width="150" height="70" rx="35" /><Line x1="100" y1="55" x2="100" y2="25" /><Line x1="85" y1="25" x2="115" y2="25" />
       <Line x1="45" y1="100" x2="155" y2="100" strokeDasharray="4 4" />
+    </G>;
+    case 'arvore': return <G {...p}>
+      <Rect x="80" y="14" width="40" height="22" rx="5" /><Line x1="100" y1="36" x2="100" y2="58" /><Line x1="40" y1="58" x2="160" y2="58" />
+      <Line x1="40" y1="58" x2="40" y2="76" /><Line x1="100" y1="58" x2="100" y2="76" /><Line x1="160" y1="58" x2="160" y2="76" />
+      <Rect x="22" y="76" width="36" height="20" rx="5" /><Rect x="82" y="76" width="36" height="20" rx="5" /><Rect x="142" y="76" width="36" height="20" rx="5" />
+      <Line x1="40" y1="96" x2="40" y2="118" /><Line x1="160" y1="96" x2="160" y2="118" /><Circle cx="40" cy="128" r="10" /><Circle cx="160" cy="128" r="10" />
     </G>;
   }
 }

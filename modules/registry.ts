@@ -1,7 +1,7 @@
 import type { Href } from 'expo-router';
 import { useTemposAviso } from './tempos/aviso';
 import { useAvisoAfericoes, useAvisoAuditoria, useAvisoColeta, useAvisoTanques } from './avisos';
-import { ArchiveIcon, BarcodeIcon, CalendarDotsIcon, ClipboardTextIcon, GasPumpIcon, HourglassIcon, type Icon, RulerIcon, ShieldWarningIcon, StorefrontIcon } from '../ui/icons';
+import { ArchiveIcon, BarcodeIcon, CalendarDotsIcon, ClipboardTextIcon, GasPumpIcon, HourglassIcon, type Icon, RulerIcon, ShieldWarningIcon, StorefrontIcon, TreeStructureIcon } from '../ui/icons';
 import type { Tint } from '../ui/theme';
 
 // Catálogo de módulos exibido na tela inicial.
@@ -97,5 +97,13 @@ export const MODULES: AppModule[] = [
     tint: 'sky',
     route: '/tanques',
     useAviso: useAvisoTanques,
+  },
+  {
+    id: 'organograma',
+    name: 'Organograma',
+    description: 'Estrutura da rede em 3D: cargos e setores, propósito, atividades e indicadores de cada função.',
+    icon: TreeStructureIcon,
+    tint: 'indigo',
+    route: '/organograma',
   },
 ];

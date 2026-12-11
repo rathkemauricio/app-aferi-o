@@ -27,6 +27,7 @@ const MODULOS: { id: string; rotulo: string; tabelas: string[] }[] = [
   { id: 'afericoes', rotulo: 'Aferições', tabelas: ['service_records'] },
   { id: 'auditoria', rotulo: 'Auditoria', tabelas: ['aud_auditorias', 'aud_modelos'] },
   { id: 'inventarios', rotulo: 'Inventários', tabelas: ['inv_inventarios', 'inv_categorias'] },
+  { id: 'organograma', rotulo: 'Organograma', tabelas: ['org_cargos'] },
   { id: 'riscos', rotulo: 'Mapa de risco', tabelas: ['rm_atividades', 'rm_pontuacoes', 'rm_unidades', 'rm_visitas'] },
   { id: 'tempos', rotulo: 'Tempos e movimentos', tabelas: ['tm_analises_ia', 'tm_atendimentos', 'tm_coletas', 'tm_filiais_status', 'tm_plano'] },
   { id: 'agenda', rotulo: 'Agenda', tabelas: ['agenda_eventos'] },
@@ -37,7 +38,7 @@ const MODULOS: { id: string; rotulo: string; tabelas: string[] }[] = [
 const ROTULO_TABELA: Record<string, string> = {
   ce_inventarios: 'inventário', ce_contagens: 'contagem', ce_coletas: 'leitura de contagem', ce_bases: 'base de códigos de barra', ce_classes: 'classe de categoria',
   tq_medicoes: 'medição de tanques', tq_tabelas: 'tabela de arqueação', tq_tanques: 'tanque', service_records: 'aferição', aud_auditorias: 'auditoria', aud_modelos: 'modelo de auditoria',
-  inv_inventarios: 'inventário', inv_categorias: 'categoria de inventário', rm_atividades: 'atividade (mapa de risco)', rm_pontuacoes: 'pontuação (mapa de risco)', rm_unidades: 'unidade (mapa de risco)',
+  org_cargos: 'cargo (organograma)', inv_inventarios: 'inventário', inv_categorias: 'categoria de inventário', rm_atividades: 'atividade (mapa de risco)', rm_pontuacoes: 'pontuação (mapa de risco)', rm_unidades: 'unidade (mapa de risco)',
   rm_visitas: 'visita (mapa de risco)', tm_analises_ia: 'análise de tempos', tm_atendimentos: 'atendimento', tm_coletas: 'coleta de tempos', tm_filiais_status: 'situação da filial (tempos)',
   tm_plano: 'plano de ação (tempos)', agenda_eventos: 'evento da agenda', filiais: 'filial', filial_docs: 'documento da filial', app_config: 'configuração', profiles: 'conta', empresas: 'empresa', planos: 'plano',
   evento: '', 'funcao:coleta-erp': '', 'funcao:usuarios': '', 'funcao:empresas': '',

@@ -92,6 +92,7 @@ export const SidebarSimpleIcon: Icon = require('phosphor-react-native/src/icons/
 export const CaretDownIcon: Icon = require('phosphor-react-native/src/icons/CaretDown').CaretDownIcon;
 export const CrosshairIcon: Icon = require('phosphor-react-native/src/icons/Crosshair').CrosshairIcon;
 export const CalendarDotsIcon: Icon = require('phosphor-react-native/src/icons/CalendarDots').CalendarDotsIcon;
+export const TreeStructureIcon: Icon = require('phosphor-react-native/src/icons/TreeStructure').TreeStructureIcon;
 export const GoogleLogoIcon: Icon = require('phosphor-react-native/src/icons/GoogleLogo').GoogleLogoIcon;
 export const BarcodeIcon: Icon = require('phosphor-react-native/src/icons/Barcode').BarcodeIcon;
 export const PackageIcon: Icon = require('phosphor-react-native/src/icons/Package').PackageIcon;

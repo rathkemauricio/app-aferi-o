@@ -1,0 +1,287 @@
+import { useRouter } from 'expo-router';
+import { useMemo, useRef, useState } from 'react';
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAuth } from '../../lib/auth';
+import { isSupabaseConfigured } from '../../lib/supabase';
+import { ehSomenteLeitura } from '../../lib/sync';
+import {
+  ArrowClockwiseIcon, ArrowDownIcon, CloudCheckIcon, CloudSlashIcon, CopySimpleIcon, CubeIcon, FloppyDiskIcon, ListBulletsIcon,
+  MagnifyingGlassIcon, PauseIcon, PencilSimpleIcon, PlayIcon, PlusIcon, TrashIcon, TreeStructureIcon,
+} from '../../ui/icons';
+import { Button, Card, ChoiceChips, confirmAction, EmptyState, Field, MarcaModulo, Sheet, StatusPill } from '../../ui/kit';
+import { space } from '../../ui/theme';
+import { Carregando } from '../../ui/carregando';
+import { BotaoVoltar } from '../../ui/voltar';
+import { Etiqueta, Meta, useEstilos } from '../riscos/ui';
+import {
+  type Cargo, COR_TOPO, descendentes, excluirCargo, type Indicador, type No, nomeArea, normalizar, novoIdCargo, PALETA, salvarCargo, TIPOS,
+  useOrganograma,
+} from './model';
+import { Palco3D } from './Palco3D';
+import type { ControlePalco } from './palco';
+
+type Vista = '3d' | 'lista';
+
+export default function OrganogramaModule() {
+  const router = useRouter();
+  const { s, t, colors } = useEstilos();
+  const { isAdmin, filialConta } = useAuth();
+  const org = useOrganograma();
+  const { arvore } = org;
+  const podeEditar = isAdmin && !filialConta && !ehSomenteLeitura();
+  const [vista, setVista] = useState<Vista>('3d');
+  const [sel, setSel] = useState<string | null>(null);
+  const [area, setArea] = useState<string | null>(null);
+  const [busca, setBusca] = useState('');
+  const [girando, setGirando] = useState(true);
+  const [editar, setEditar] = useState<Cargo | null>(null);
+  const controle = useRef<ControlePalco | null>(null);
+
+  const no = sel ? arvore.porId.get(sel) : undefined;
+  const achados = useMemo(() => {
+    const q = normalizar(busca.trim());
+    return q ? arvore.nos.filter(n => normalizar(`${n.nome} ${n.tipo} ${n.ocupante}`).includes(q)).slice(0, 12) : [];
+  }, [busca, arvore]);
+  const voltar = () => { if (router.canGoBack()) router.back(); else router.replace('/'); };
+  const proximaOrdem = () => arvore.nos.reduce((m, n) => Math.max(m, n.ordem), 0) + 1;
+  const novoSubordinado = (pai: No) => setEditar({
+    id: novoIdCargo(), pai_id: pai.id, nome: '', tipo: pai.nivel === 0 ? 'Diretoria' : pai.nivel === 1 ? 'Setor' : 'Cargo', proposito: '',
+    atividades: [], indicadores: [], observacoes: '', ocupante: '', pessoas: '', cor: pai.nivel === 0 ? PALETA[pai.filhos.length % PALETA.length] : null, ordem: proximaOrdem(),
+  });
+  const criarTopo = () => setEditar({ id: novoIdCargo(), pai_id: null, nome: 'Diretoria Geral', tipo: 'Direção', proposito: '', atividades: [], indicadores: [], observacoes: '', ocupante: '', pessoas: '', cor: COR_TOPO, ordem: 0 });
+  const duplicar = (n: No) => {
+    const novo: Cargo = { id: novoIdCargo(), pai_id: n.pai_id, nome: n.nome, tipo: n.tipo, proposito: n.proposito, atividades: [...n.atividades], indicadores: n.indicadores.map(i => ({ ...i })), observacoes: n.observacoes, ocupante: '', pessoas: '', cor: n.nivel === 1 ? PALETA[(n.pai?.filhos.length ?? 0) % PALETA.length] : null, ordem: proximaOrdem() };
+    salvarCargo(novo); setSel(novo.id);
+  };
+  const excluir = (n: No) => {
+    const abaixo = descendentes(n).size - 1;
+    confirmAction('Excluir do organograma', abaixo ? `${n.nome} e ${abaixo} cargo(s) abaixo dele saem do organograma.` : `${n.nome} sai do organograma.`, 'Excluir', () => { excluirCargo(n); setSel(n.pai?.id ?? null); });
+  };
+
+  const syncPill = !isSupabaseConfigured ? null
+    : org.status === 'error' ? <StatusPill icon={CloudSlashIcon} label="Sem sincronizar" tone="warning" /> : <StatusPill icon={CloudCheckIcon} label="Sincronizado" tone="success" />;
+  const areas = arvore.raiz?.filhos ?? [];
+
+  return (
+    <SafeAreaView style={s.safe} edges={['top']}>
+      <View style={[e.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
+        <BotaoVoltar label="Voltar aos módulos" onPress={voltar} />
+        <MarcaModulo icon={TreeStructureIcon} />
+        <View style={s.flex}>
+          <Text style={[e.nome, { color: colors.text }]}>Organograma</Text>
+          <Text style={t.caption}>{arvore.nos.length} cargos e setores · {areas.length} áreas</Text>
+        </View>
+        {syncPill}
+      </View>
+      <View style={[e.barra, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
+        <View style={[s.row, { flexWrap: 'wrap' }]}>
+          <Field style={{ flex: 1, minWidth: 200 }} icon={MagnifyingGlassIcon} value={busca} onChangeText={setBusca} placeholder="Buscar cargo, setor ou ocupante" />
+          <ChoiceChips value={vista} options={['3d', 'lista']} onChange={v => setVista(v as Vista)} labelFor={o => (o === '3d' ? '3D' : 'Lista')} />
+        </View>
+        {areas.length ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+            {areas.map(a => {
+              const on = area === a.id;
+              return (
+                <Pressable key={a.id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => setArea(on ? null : a.id)}
+                  style={[e.chip, { borderColor: on ? a.corFinal : colors.border, backgroundColor: on ? a.corFinal + '22' : colors.surface }]}>
+                  <View style={[e.ponto, { backgroundColor: a.corFinal }]} />
+                  <Text style={[t.caption, { color: colors.text, fontWeight: on ? '800' : '600' }]} numberOfLines={1}>{a.nome}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
+      </View>
+
+      {!org.loaded ? <Carregando texto="Carregando o organograma…" />
+        : !arvore.raiz ? (
+          <View style={s.content}>
+            <EmptyState icon={TreeStructureIcon} title="Organograma vazio"
+              text={podeEditar ? 'Comece pela Direção e vá incluindo as áreas e os cargos abaixo dela.' : 'O administrador da rede ainda não cadastrou o organograma.'}
+              action={podeEditar ? { label: 'Criar a Direção', onPress: criarTopo, icon: PlusIcon } : undefined} />
+          </View>
+        )
+          : busca.trim() ? (
+            <FlatList data={achados} keyExtractor={n => n.id} contentContainerStyle={s.content}
+              ListEmptyComponent={<EmptyState icon={MagnifyingGlassIcon} title="Nada encontrado" text="Tente outro nome." />}
+              ItemSeparatorComponent={() => <View style={{ height: space.sm }} />}
+              renderItem={({ item: n }) => <LinhaCargo n={n} onPress={() => { setSel(n.id); setBusca(''); }} />} />
+          )
+            : vista === 'lista' ? <Lista arvore={arvore.nos} area={area} onAbrir={setSel} />
+              : (
+                <View style={s.flex}>
+                  <Palco3D arvore={arvore} sel={sel} area={area} onSelecionar={setSel} controle={controle} onFalha={() => setVista('lista')} />
+                  <View style={e.botoes} pointerEvents="box-none">
+                    <BotaoEscuro titulo="Vista inicial" icone={ArrowClockwiseIcon} onPress={() => { setSel(null); controle.current?.vistaInicial(); }} />
+                    <BotaoEscuro titulo="De cima" icone={ArrowDownIcon} onPress={() => controle.current?.deCima()} />
+                    <BotaoEscuro titulo={girando ? 'Parar' : 'Girar'} icone={girando ? PauseIcon : PlayIcon} onPress={() => { controle.current?.autoGiro(!girando); setGirando(g => !g); }} />
+                  </View>
+                </View>
+              )}
+
+      {no && !editar ? (
+        <Ficha n={no} podeEditar={podeEditar} onFechar={() => setSel(null)} onAbrir={setSel} onEditar={() => setEditar(no)}
+          onSubordinado={() => novoSubordinado(no)} onDuplicar={() => duplicar(no)} onExcluir={() => excluir(no)} />
+      ) : null}
+      {editar ? <Edicao cargo={editar} nos={arvore.nos} onFechar={() => setEditar(null)} onSalvo={id => { setEditar(null); setSel(id); }} /> : null}
+    </SafeAreaView>
+  );
+}
+
+function BotaoEscuro({ titulo, icone: Icone, onPress }: { titulo: string; icone: typeof CubeIcon; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [e.botao, pressed && { opacity: 0.7 }]}>
+      <Icone size={15} color="#e8ecf7" />
+      <Text style={e.botaoTxt}>{titulo}</Text>
+    </Pressable>
+  );
+}
+
+function LinhaCargo({ n, onPress, recuo = 0 }: { n: No; onPress: () => void; recuo?: number }) {
+  const { t, colors } = useEstilos();
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [pressed && { opacity: 0.7 }, { marginLeft: recuo }]}>
+      <Card style={{ borderLeftWidth: 4, borderLeftColor: n.corFinal, paddingVertical: 10 }}>
+        <Text style={t.bodyStrong} numberOfLines={2}>{n.nome}</Text>
+        <Text style={t.caption} numberOfLines={1}>
+          {[n.tipo, n.nivel > 1 ? nomeArea(n) : '', n.ocupante, n.pessoas ? `${n.pessoas} pessoa(s)` : '', n.filhos.length ? `${n.filhos.length} abaixo` : ''].filter(Boolean).join(' · ')}
+        </Text>
+        {!n.proposito ? <Text style={[t.caption, { color: colors.textMuted, fontStyle: 'italic' }]}>Sem propósito cadastrado</Text> : null}
+      </Card>
+    </Pressable>
+  );
+}
+
+/** Lista em árvore (recuo por nível), na ordem do organograma. */
+function Lista({ arvore, area, onAbrir }: { arvore: No[]; area: string | null; onAbrir: (id: string) => void }) {
+  const { s } = useEstilos();
+  const lista = arvore.filter(n => !area || n.area === area || n.nivel === 0);
+  return (
+    <FlatList data={lista} keyExtractor={n => n.id} contentContainerStyle={s.content}
+      ItemSeparatorComponent={() => <View style={{ height: 6 }} />}
+      renderItem={({ item: n }) => <LinhaCargo n={n} recuo={Math.min(n.nivel, 6) * 14} onPress={() => onAbrir(n.id)} />} />
+  );
+}
+
+function Ficha({ n, podeEditar, onFechar, onAbrir, onEditar, onSubordinado, onDuplicar, onExcluir }: {
+  n: No; podeEditar: boolean; onFechar: () => void; onAbrir: (id: string) => void; onEditar: () => void; onSubordinado: () => void; onDuplicar: () => void; onExcluir: () => void;
+}) {
+  const { s, t, colors } = useEstilos();
+  const vinculo = (x: No) => (
+    <Pressable key={x.id} accessibilityRole="button" onPress={() => onAbrir(x.id)} style={[e.vinculo, { borderColor: colors.border, borderLeftColor: x.corFinal, backgroundColor: colors.surface }]}>
+      <Text style={[t.body, { fontSize: 13 }]} numberOfLines={1}>{x.nome}</Text>
+    </Pressable>
+  );
+  return (
+    <Sheet title={n.nome} onClose={onFechar} footer={podeEditar ? (
+      <View style={s.wrap}>
+        <Button title="Editar" icon={PencilSimpleIcon} onPress={onEditar} />
+        <Button title="Subordinado" icon={PlusIcon} variant="secondary" onPress={onSubordinado} />
+        {n.pai ? <Button title="Duplicar" icon={CopySimpleIcon} variant="secondary" onPress={onDuplicar} /> : null}
+        {n.pai ? <Button title="Excluir" icon={TrashIcon} variant="danger" onPress={onExcluir} /> : null}
+      </View>
+    ) : undefined}>
+      <Etiqueta texto={`${nomeArea(n)} · ${n.tipo || 'Sem tipo'}`} cor={n.corFinal} />
+      <Meta itens={[{ label: 'Ocupante', valor: n.ocupante || '—' }, { label: 'Pessoas', valor: n.pessoas || '—' }]} />
+      <Text style={t.label}>Propósito da função</Text>
+      <Text style={t.body}>{n.proposito || 'Nada cadastrado'}</Text>
+      <Text style={t.label}>Atividades da função</Text>
+      {n.atividades.length ? n.atividades.map((a, i) => <Text key={i} style={t.body}>•  {a}</Text>) : <Text style={t.caption}>Nada cadastrado</Text>}
+      <Text style={t.label}>Indicadores</Text>
+      {n.indicadores.length ? n.indicadores.map((x, i) => (
+        <View key={i} style={[e.indicador, { borderLeftColor: n.corFinal, backgroundColor: colors.surfaceMuted }]}>
+          <Text style={t.bodyStrong}>{x.titulo}</Text>
+          {x.descricao ? <Text style={t.caption}>{x.descricao}</Text> : null}
+        </View>
+      )) : <Text style={t.caption}>Nada cadastrado</Text>}
+      {n.observacoes ? <><Text style={t.label}>Observações</Text><Text style={t.body}>{n.observacoes}</Text></> : null}
+      <Text style={t.label}>Reporta a</Text>
+      <View style={s.wrap}>{n.pai ? vinculo(n.pai) : <Text style={t.caption}>Topo da estrutura</Text>}</View>
+      <Text style={t.label}>Equipe direta</Text>
+      <View style={s.wrap}>{n.filhos.length ? n.filhos.map(vinculo) : <Text style={t.caption}>Sem subordinados diretos</Text>}</View>
+    </Sheet>
+  );
+}
+
+const indicadoresTexto = (l: Indicador[]) => l.map(x => x.titulo + (x.descricao ? ` | ${x.descricao}` : '')).join('\n');
+const textoIndicadores = (v: string): Indicador[] => v.split('\n').map(x => x.trim()).filter(Boolean).map(x => {
+  const k = x.indexOf('|');
+  return k < 0 ? { titulo: x, descricao: '' } : { titulo: x.slice(0, k).trim(), descricao: x.slice(k + 1).trim() };
+});
+
+function Edicao({ cargo, nos, onFechar, onSalvo }: { cargo: Cargo; nos: No[]; onFechar: () => void; onSalvo: (id: string) => void }) {
+  const { s, t, colors } = useEstilos();
+  const [c, setC] = useState(cargo);
+  const [ativ, setAtiv] = useState(cargo.atividades.join('\n'));
+  const [ind, setInd] = useState(indicadoresTexto(cargo.indicadores));
+  const [verSup, setVerSup] = useState(false);
+  const atual = nos.find(n => n.id === cargo.id);
+  const pai = nos.find(n => n.id === c.pai_id);
+  const nivel = c.pai_id ? (pai ? pai.nivel + 1 : 1) : 0;
+  // Não pode reportar a si mesmo nem a alguém da própria equipe (viraria um ciclo).
+  const proibidos = atual ? descendentes(atual) : new Set([cargo.id]);
+  const mudar = (m: Partial<Cargo>) => setC(x => ({ ...x, ...m }));
+  const salvar = () => {
+    salvarCargo({ ...c, atividades: ativ.split('\n').map(x => x.trim()).filter(Boolean), indicadores: textoIndicadores(ind) });
+    onSalvo(c.id);
+  };
+  return (
+    <Sheet title={atual ? `Editar · ${atual.nome}` : 'Novo cargo ou setor'} onClose={onFechar}
+      footer={<Button title="Salvar" icon={FloppyDiskIcon} onPress={salvar} />}>
+      <Field label="Nome do cargo ou setor" value={c.nome} onChangeText={v => mudar({ nome: v })} placeholder="Ex.: Gerente de Filial" />
+      <Field label="Tipo" value={c.tipo} onChangeText={v => mudar({ tipo: v })} />
+      <ChoiceChips value={c.tipo} options={TIPOS} onChange={v => mudar({ tipo: v })} />
+      <View style={s.twoCol}>
+        <Field style={s.flex} label="Ocupante / responsável" value={c.ocupante} onChangeText={v => mudar({ ocupante: v })} />
+        <Field style={{ width: 120 }} label="Pessoas (qtd.)" value={c.pessoas} onChangeText={v => mudar({ pessoas: v })} keyboardType="number-pad" />
+      </View>
+      <Field label="Propósito da função" value={c.proposito} onChangeText={v => mudar({ proposito: v })} multiline />
+      <Field label="Atividades da função (uma por linha)" value={ativ} onChangeText={setAtiv} multiline />
+      <Field label="Indicadores (um por linha: Título | explicação)" value={ind} onChangeText={setInd} multiline />
+      <Field label="Observações" value={c.observacoes} onChangeText={v => mudar({ observacoes: v })} multiline />
+      {nivel <= 1 ? <>
+        <Text style={t.label}>{nivel === 0 ? 'Cor da Direção' : 'Cor desta área (vale para toda a equipe abaixo)'}</Text>
+        <View style={s.wrap}>
+          {[...(nivel === 0 ? [COR_TOPO] : []), ...PALETA].map(cor => (
+            <Pressable key={cor} accessibilityRole="button" accessibilityLabel={`Cor ${cor}`} accessibilityState={{ selected: c.cor === cor }} onPress={() => mudar({ cor })}
+              style={[e.cor, { backgroundColor: cor, borderColor: c.cor === cor ? colors.text : 'transparent' }]} />
+          ))}
+        </View>
+      </> : null}
+      {c.pai_id ? <>
+        <Text style={t.label}>Reporta a</Text>
+        <Button title={pai ? pai.nome : 'Escolher superior'} icon={ListBulletsIcon} variant="secondary" style={s.alignStart} onPress={() => setVerSup(v => !v)} />
+        {verSup ? (
+          <View style={[s.listBox, { maxHeight: 280 }]}>
+            <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled">
+              {nos.filter(n => !proibidos.has(n.id)).map((n, i) => (
+                <Pressable key={n.id} accessibilityRole="button" onPress={() => { mudar({ pai_id: n.id, cor: n.nivel === 0 ? c.cor ?? PALETA[0] : null }); setVerSup(false); }}
+                  style={[s.opcao, i > 0 && s.divided, { paddingLeft: 12 + Math.min(n.nivel, 6) * 12 }, n.id === c.pai_id && { backgroundColor: colors.surfaceMuted }]}>
+                  <View style={[e.ponto, { backgroundColor: n.corFinal }]} />
+                  <Text style={[t.body, s.flex]} numberOfLines={1}>{n.nome}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
+      </> : null}
+      <Text style={t.caption}>Para um cargo repetido (vários frentistas, jovens aprendizes), use Duplicar ou preencha "Pessoas".</Text>
+    </Sheet>
+  );
+}
+
+const e = StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1 },
+  nome: { fontSize: 15.5, fontWeight: '800' },
+  barra: { paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.sm, borderBottomWidth: 1 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6, paddingHorizontal: 10, borderRadius: 999, borderWidth: 1, maxWidth: 260 },
+  ponto: { width: 10, height: 10, borderRadius: 5 },
+  botoes: { position: 'absolute', left: 12, bottom: 12, flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  botao: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 9, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: '#25304f', backgroundColor: 'rgba(18,26,48,0.9)' },
+  botaoTxt: { color: '#e8ecf7', fontSize: 12.5, fontWeight: '600' },
+  vinculo: { paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8, borderWidth: 1, borderLeftWidth: 4, maxWidth: 280 },
+  indicador: { borderLeftWidth: 3, borderRadius: 8, padding: 10, gap: 2 },
+  cor: { width: 32, height: 32, borderRadius: 16, borderWidth: 3 },
+});
