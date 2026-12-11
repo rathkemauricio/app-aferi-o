@@ -15,6 +15,7 @@ import { useFontesRisco, useIntegracaoAutomatica } from './avaliacoes';
 import DestaqueTab from './DestaqueTab';
 import HistTab from './HistTab';
 import MapaTab from './MapaTab';
+import PlanoTab from './PlanoTab';
 import PlanTab from './PlanTab';
 import ProdTab from './ProdTab';
 import { syncRiscos, useRiscos } from './store';
@@ -27,6 +28,7 @@ const ABAS = [
   { id: 'agenda', rotulo: 'Agenda' },
   { id: 'prod', rotulo: 'Produtividade' },
   { id: 'plan', rotulo: 'Planejamento' },
+  { id: 'trimestre', rotulo: 'Plano do trimestre' },
   { id: 'hist', rotulo: 'Histórico de Auditorias' },
   { id: 'premio', rotulo: '🏆 Filial Destaque' },
 ] as const;
@@ -83,6 +85,7 @@ export default function RiscosModule() {
         : aba === 'agenda' ? <AgendaTab d={d} />
         : aba === 'prod' ? <ProdTab d={d} />
         : aba === 'plan' ? <PlanTab d={d} />
+        : aba === 'trimestre' ? <PlanoTab d={d} fontes={fr.prontas ? fr.fontes : null} />
         : aba === 'hist' ? <HistTab d={d} />
         : <DestaqueTab d={d} />}
     </SafeAreaView>
