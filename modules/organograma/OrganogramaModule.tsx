@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentRef, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, BackHandler, FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../lib/auth';
@@ -9,7 +9,7 @@ import {
   ArrowClockwiseIcon, ArrowDownIcon, CloudCheckIcon, CloudSlashIcon, CopySimpleIcon, CubeIcon, DownloadSimpleIcon, FloppyDiskIcon, ListBulletsIcon,
   MagnifyingGlassIcon, PauseIcon, PencilSimpleIcon, PlayIcon, PlusIcon, TrashIcon, TreeStructureIcon, XIcon,
 } from '../../ui/icons';
-import { Button, Card, ChoiceChips, confirmAction, EmptyState, Field, IconButton, MarcaModulo, notify, Sheet, StatusPill } from '../../ui/kit';
+import { Button, Card, ChoiceChips, confirmAction, EmptyState, Field, IconButton, MarcaModulo, notify, StatusPill } from '../../ui/kit';
 import { space } from '../../ui/theme';
 import { Carregando } from '../../ui/carregando';
 import { BotaoVoltar } from '../../ui/voltar';
@@ -137,12 +137,12 @@ export default function OrganogramaModule() {
               )}
       </View>
 
-      {no ? (
-        <Ficha n={no} larga={larga} pausada={!!editar} podeEditar={podeEditar} onFechar={() => setSel(null)} onAbrir={setSel} onEditar={() => setEditar(no)}
-          onSubordinado={() => novoSubordinado(no)} onDuplicar={() => duplicar(no)} onExcluir={() => excluir(no)} />
-      ) : null}
+      {editar ? <Edicao cargo={editar} nos={arvore.nos} larga={larga} onFechar={() => setEditar(null)} onSalvo={id => { setEditar(null); setSel(id); }} />
+        : no ? (
+          <Ficha n={no} larga={larga} podeEditar={podeEditar} onFechar={() => setSel(null)} onAbrir={setSel} onEditar={() => setEditar(no)}
+            onSubordinado={() => novoSubordinado(no)} onDuplicar={() => duplicar(no)} onExcluir={() => excluir(no)} />
+        ) : null}
       </View>
-      {editar ? <Edicao cargo={editar} nos={arvore.nos} onFechar={() => setEditar(null)} onSalvo={id => { setEditar(null); setSel(id); }} /> : null}
     </SafeAreaView>
   );
 }
@@ -186,9 +186,12 @@ function Lista({ arvore, area, onAbrir }: { arvore: No[]; area: string | null; o
 const LARGURA_LADO = 820;
 const LARGURA_FICHA = 400;
 
-/** Ficha do cargo num painel na lateral direita: o organograma continua à vista e dá para tocar em outro cargo. */
-function Ficha({ n, larga, pausada, podeEditar, onFechar, onAbrir, onEditar, onSubordinado, onDuplicar, onExcluir }: {
-  n: No; larga: boolean; pausada: boolean; podeEditar: boolean; onFechar: () => void; onAbrir: (id: string) => void; onEditar: () => void; onSubordinado: () => void; onDuplicar: () => void; onExcluir: () => void;
+/**
+ * Painel na lateral direita (ficha e edição do cargo): o organograma continua à vista e dá para tocar em outro cargo.
+ * Fecha no X, com Esc na web e com o "voltar" do Android. `topo` muda quando o conteúdo troca (volta a rolagem ao início).
+ */
+function PainelLateral({ larga, titulo, rotulo, cor, topo, rodape, onFechar, children }: {
+  larga: boolean; titulo: string; rotulo: string; cor: string; topo: string; rodape?: ReactNode; onFechar: () => void; children: ReactNode;
 }) {
   const { s, t, colors } = useEstilos();
   const { width } = useWindowDimensions();
@@ -196,8 +199,6 @@ function Ficha({ n, larga, pausada, podeEditar, onFechar, onAbrir, onEditar, onS
   const rolagem = useRef<ComponentRef<typeof ScrollView>>(null);
   const x = useRef(new Animated.Value(32)).current;
   const o = useRef(new Animated.Value(0)).current;
-  // Com a edição aberta por cima, Esc/voltar fecham a edição, não a ficha.
-  const pausadaRef = useRef(pausada); pausadaRef.current = pausada;
   const fechar = useRef(onFechar); fechar.current = onFechar;
 
   useEffect(() => {
@@ -207,67 +208,75 @@ function Ficha({ n, larga, pausada, podeEditar, onFechar, onAbrir, onEditar, onS
       Animated.spring(x, { toValue: 0, damping: 24, stiffness: 280, useNativeDriver: nativo }),
     ]).start();
   }, [o, x]);
-  // Fecha com o "voltar" do Android e com Esc na web.
   useEffect(() => {
     if (Platform.OS === 'android') {
-      const sub = BackHandler.addEventListener('hardwareBackPress', () => { if (pausadaRef.current) return false; fechar.current(); return true; });
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => { fechar.current(); return true; });
       return () => sub.remove();
     }
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      const tecla = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && !pausadaRef.current) fechar.current(); };
+      const tecla = (ev: KeyboardEvent) => { if (ev.key === 'Escape') fechar.current(); };
       window.addEventListener('keydown', tecla);
       return () => window.removeEventListener('keydown', tecla);
     }
     return undefined;
   }, []);
-  // Ao trocar de cargo, volta ao topo da ficha.
-  useEffect(() => { rolagem.current?.scrollTo({ y: 0, animated: false }); }, [n.id]);
+  useEffect(() => { rolagem.current?.scrollTo({ y: 0, animated: false }); }, [topo]);
 
+  return (
+    <Animated.View accessibilityLabel={rotulo}
+      style={[e.ficha, larga ? { width: LARGURA_FICHA } : [e.fichaSobre, { width: Math.min(LARGURA_FICHA, width * 0.92) }],
+        { backgroundColor: colors.folha, borderLeftColor: colors.border, opacity: o, transform: [{ translateX: x }] }]}>
+      <View style={[e.fichaFaixa, { backgroundColor: cor }]} />
+      <View style={e.fichaHead}>
+        <Text style={[t.section, s.flex, { color: colors.text }]} numberOfLines={3}>{titulo}</Text>
+        <IconButton icon={XIcon} label="Fechar" onPress={onFechar} />
+      </View>
+      <ScrollView ref={rolagem} style={s.flex} contentContainerStyle={e.fichaCorpo} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+      {rodape ? (
+        <View style={[e.fichaRodape, { backgroundColor: colors.surface, borderTopColor: colors.border, paddingBottom: space.md + bottom }]}>{rodape}</View>
+      ) : null}
+    </Animated.View>
+  );
+}
+
+/** Ficha do cargo (só leitura; o admin tem os botões de edição no rodapé). */
+function Ficha({ n, larga, podeEditar, onFechar, onAbrir, onEditar, onSubordinado, onDuplicar, onExcluir }: {
+  n: No; larga: boolean; podeEditar: boolean; onFechar: () => void; onAbrir: (id: string) => void; onEditar: () => void; onSubordinado: () => void; onDuplicar: () => void; onExcluir: () => void;
+}) {
+  const { s, t, colors } = useEstilos();
   const vinculo = (v: No) => (
     <Pressable key={v.id} accessibilityRole="button" onPress={() => onAbrir(v.id)} style={[e.vinculo, { borderColor: colors.border, borderLeftColor: v.corFinal, backgroundColor: colors.surface }]}>
       <Text style={[t.body, { fontSize: 13 }]} numberOfLines={1}>{v.nome}</Text>
     </Pressable>
   );
   return (
-    <Animated.View accessibilityRole="none" accessibilityLabel={`Ficha de ${n.nome}`}
-      style={[e.ficha, larga ? { width: LARGURA_FICHA } : [e.fichaSobre, { width: Math.min(LARGURA_FICHA, width * 0.92) }],
-        { backgroundColor: colors.folha, borderLeftColor: colors.border, opacity: o, transform: [{ translateX: x }] }]}>
-      <View style={[e.fichaFaixa, { backgroundColor: n.corFinal }]} />
-      <View style={e.fichaHead}>
-        <Text style={[t.section, s.flex, { color: colors.text }]} numberOfLines={3}>{n.nome}</Text>
-        <IconButton icon={XIcon} label="Fechar" onPress={onFechar} />
+    <PainelLateral larga={larga} titulo={n.nome} rotulo={`Ficha de ${n.nome}`} cor={n.corFinal} topo={n.id} onFechar={onFechar} rodape={podeEditar ? (
+      <View style={s.wrap}>
+        <Button title="Editar" icon={PencilSimpleIcon} size="sm" onPress={onEditar} />
+        <Button title="Subordinado" icon={PlusIcon} size="sm" variant="secondary" onPress={onSubordinado} />
+        {n.pai ? <Button title="Duplicar" icon={CopySimpleIcon} size="sm" variant="secondary" onPress={onDuplicar} /> : null}
+        {n.pai ? <Button title="Excluir" icon={TrashIcon} size="sm" variant="danger" onPress={onExcluir} /> : null}
       </View>
-      <ScrollView ref={rolagem} style={s.flex} contentContainerStyle={e.fichaCorpo}>
-        <Etiqueta texto={`${nomeArea(n)} · ${n.tipo || 'Sem tipo'}`} cor={n.corFinal} />
-        <Meta itens={[{ label: 'Ocupante', valor: n.ocupante || '—' }, { label: 'Pessoas', valor: n.pessoas || '—' }]} />
-        <Text style={t.label}>Propósito da função</Text>
-        <Text style={t.body}>{n.proposito || 'Nada cadastrado'}</Text>
-        <Text style={t.label}>Atividades da função</Text>
-        {n.atividades.length ? n.atividades.map((a, i) => <Text key={i} style={t.body}>•  {a}</Text>) : <Text style={t.caption}>Nada cadastrado</Text>}
-        <Text style={t.label}>Indicadores</Text>
-        {n.indicadores.length ? n.indicadores.map((x, i) => (
-          <View key={i} style={[e.indicador, { borderLeftColor: n.corFinal, backgroundColor: colors.surfaceMuted }]}>
-            <Text style={t.bodyStrong}>{x.titulo}</Text>
-            {x.descricao ? <Text style={t.caption}>{x.descricao}</Text> : null}
-          </View>
-        )) : <Text style={t.caption}>Nada cadastrado</Text>}
-        {n.observacoes ? <><Text style={t.label}>Observações</Text><Text style={t.body}>{n.observacoes}</Text></> : null}
-        <Text style={t.label}>Reporta a</Text>
-        <View style={s.wrap}>{n.pai ? vinculo(n.pai) : <Text style={t.caption}>Topo da estrutura</Text>}</View>
-        <Text style={t.label}>Equipe direta</Text>
-        <View style={s.wrap}>{n.filhos.length ? n.filhos.map(vinculo) : <Text style={t.caption}>Sem subordinados diretos</Text>}</View>
-      </ScrollView>
-      {podeEditar ? (
-        <View style={[e.fichaRodape, { backgroundColor: colors.surface, borderTopColor: colors.border, paddingBottom: space.md + bottom }]}>
-          <View style={s.wrap}>
-            <Button title="Editar" icon={PencilSimpleIcon} size="sm" onPress={onEditar} />
-            <Button title="Subordinado" icon={PlusIcon} size="sm" variant="secondary" onPress={onSubordinado} />
-            {n.pai ? <Button title="Duplicar" icon={CopySimpleIcon} size="sm" variant="secondary" onPress={onDuplicar} /> : null}
-            {n.pai ? <Button title="Excluir" icon={TrashIcon} size="sm" variant="danger" onPress={onExcluir} /> : null}
-          </View>
+    ) : undefined}>
+      <Etiqueta texto={`${nomeArea(n)} · ${n.tipo || 'Sem tipo'}`} cor={n.corFinal} />
+      <Meta itens={[{ label: 'Ocupante', valor: n.ocupante || '—' }, { label: 'Pessoas', valor: n.pessoas || '—' }]} />
+      <Text style={t.label}>Propósito da função</Text>
+      <Text style={t.body}>{n.proposito || 'Nada cadastrado'}</Text>
+      <Text style={t.label}>Atividades da função</Text>
+      {n.atividades.length ? n.atividades.map((a, i) => <Text key={i} style={t.body}>•  {a}</Text>) : <Text style={t.caption}>Nada cadastrado</Text>}
+      <Text style={t.label}>Indicadores</Text>
+      {n.indicadores.length ? n.indicadores.map((x, i) => (
+        <View key={i} style={[e.indicador, { borderLeftColor: n.corFinal, backgroundColor: colors.surfaceMuted }]}>
+          <Text style={t.bodyStrong}>{x.titulo}</Text>
+          {x.descricao ? <Text style={t.caption}>{x.descricao}</Text> : null}
         </View>
-      ) : null}
-    </Animated.View>
+      )) : <Text style={t.caption}>Nada cadastrado</Text>}
+      {n.observacoes ? <><Text style={t.label}>Observações</Text><Text style={t.body}>{n.observacoes}</Text></> : null}
+      <Text style={t.label}>Reporta a</Text>
+      <View style={s.wrap}>{n.pai ? vinculo(n.pai) : <Text style={t.caption}>Topo da estrutura</Text>}</View>
+      <Text style={t.label}>Equipe direta</Text>
+      <View style={s.wrap}>{n.filhos.length ? n.filhos.map(vinculo) : <Text style={t.caption}>Sem subordinados diretos</Text>}</View>
+    </PainelLateral>
   );
 }
 
@@ -277,7 +286,7 @@ const textoIndicadores = (v: string): Indicador[] => v.split('\n').map(x => x.tr
   return k < 0 ? { titulo: x, descricao: '' } : { titulo: x.slice(0, k).trim(), descricao: x.slice(k + 1).trim() };
 });
 
-function Edicao({ cargo, nos, onFechar, onSalvo }: { cargo: Cargo; nos: No[]; onFechar: () => void; onSalvo: (id: string) => void }) {
+function Edicao({ cargo, nos, larga, onFechar, onSalvo }: { cargo: Cargo; nos: No[]; larga: boolean; onFechar: () => void; onSalvo: (id: string) => void }) {
   const { s, t, colors } = useEstilos();
   const [c, setC] = useState(cargo);
   const [ativ, setAtiv] = useState(cargo.atividades.join('\n'));
@@ -294,8 +303,14 @@ function Edicao({ cargo, nos, onFechar, onSalvo }: { cargo: Cargo; nos: No[]; on
     onSalvo(c.id);
   };
   return (
-    <Sheet title={atual ? `Editar · ${atual.nome}` : 'Novo cargo ou setor'} onClose={onFechar}
-      footer={<Button title="Salvar" icon={FloppyDiskIcon} onPress={salvar} />}>
+    <PainelLateral larga={larga} titulo={atual ? `Editar · ${atual.nome}` : 'Novo cargo ou setor'} rotulo="Edição do cargo" topo={cargo.id}
+      cor={c.cor ?? (nivel > 1 ? pai?.corFinal : undefined) ?? atual?.corFinal ?? COR_TOPO} onFechar={onFechar}
+      rodape={(
+        <View style={s.wrap}>
+          <Button title="Salvar" icon={FloppyDiskIcon} size="sm" onPress={salvar} />
+          <Button title="Cancelar" size="sm" variant="secondary" onPress={onFechar} />
+        </View>
+      )}>
       <Field label="Nome do cargo ou setor" value={c.nome} onChangeText={v => mudar({ nome: v })} placeholder="Ex.: Gerente de Filial" />
       <Field label="Tipo" value={c.tipo} onChangeText={v => mudar({ tipo: v })} />
       <ChoiceChips value={c.tipo} options={TIPOS} onChange={v => mudar({ tipo: v })} />
@@ -334,7 +349,7 @@ function Edicao({ cargo, nos, onFechar, onSalvo }: { cargo: Cargo; nos: No[]; on
         ) : null}
       </> : null}
       <Text style={t.caption}>Para um cargo repetido (vários frentistas, jovens aprendizes), use Duplicar ou preencha "Pessoas".</Text>
-    </Sheet>
+    </PainelLateral>
   );
 }
 
