@@ -17,7 +17,7 @@ export function useTanques() {
   const tb = useCollection(tabelasCol);
   const combustiveis = useCombustiveis();
   const medicoes = useMemo(() => [...m.list].sort((a, b) => b.data.localeCompare(a.data) || (b.updated_at ?? '').localeCompare(a.updated_at ?? '')), [m.list]);
-  // Centro de distribuição não tem tanques: fica fora da Conferência de Estoque.
+  // Centro de distribuição não tem tanques: fica fora da Medição de Tanques.
   return { filiais: f.filiais.filter(x => !ehCD(x)), medicoes, combustiveis, loaded: f.loaded && m.loaded && tq.loaded && tb.loaded, status: combinedStatus([f.status, m.status, tq.status, tb.status]) };
 }
 

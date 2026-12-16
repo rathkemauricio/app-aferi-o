@@ -223,7 +223,7 @@ async function status(body: { user_id?: string; ativo?: boolean }, ctx: Ctx) {
 // outras fazem; a categoria só identifica a conta. O administrador escolhe os módulos de cada conta (Agenda fica fora).
 const SETORES: Record<string, string> = { pista: 'Pista', conveniencia: 'Conveniência' };
 const NOMES_MODULOS: Record<string, string> = {
-  coleta: 'Contagens', tanques: 'Conferência de Estoque', afericoes: 'Aferições', croqui: 'Croqui', auditoria: 'Auditoria',
+  coleta: 'Contagens', tanques: 'Medição de Tanques', afericoes: 'Aferições', croqui: 'Croqui', auditoria: 'Auditoria',
   riscos: 'Mapa de Risco', tempos: 'Tempos e Movimentos', inventarios: 'Inventários',
 };
 const lerSetor = (v: unknown) => (v === 'pista' || v === 'conveniencia' ? v : null);

@@ -368,7 +368,7 @@ Deno.serve(async req => {
     const body = await req.json().catch(() => ({}));
     // A leitura de PDF também serve às tabelas de arqueação da Medição de Tanques (pasta arqueacao/).
     const tabelaTanque = body.acao === 'extrair_pdf' && String(body.caminho ?? '').startsWith('arqueacao/');
-    if (tabelaTanque ? !libera('tanques') : !libera('coleta')) return json(403, { erro: tabelaTanque ? 'O módulo Conferência de Estoque de Combustíveis não está liberado para esta conta.' : 'O módulo Contagens não está liberado para esta conta.' });
+    if (tabelaTanque ? !libera('tanques') : !libera('coleta')) return json(403, { erro: tabelaTanque ? 'O módulo Medição de Tanques não está liberado para esta conta.' : 'O módulo Contagens não está liberado para esta conta.' });
     // Conta de filial: só carrega os saldos das contagens da própria filial. A base de códigos de barra é da
     // empresa (só a auditoria grava) e o envio ao ERP também fica com a auditoria.
     if (conta.filial) {

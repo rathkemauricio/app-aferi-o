@@ -7,7 +7,7 @@ import { type Classe, type Crit, CRITS, risco } from './model';
  *
  * Cada critério da matriz (1 = risco baixo … 5 = risco alto) é calculado a partir dos módulos:
  *   Produtos (p)      ← Contagens (eficiência dos inventários encerrados) + requisitos da auditoria ligados a Produtos
- *   Combustíveis (c)  ← Conferência de Estoque (sobra/falta % da venda) + Aferições (bicos não conformes)
+ *   Combustíveis (c)  ← Medição de Tanques (sobra/falta % da venda) + Aferições (bicos não conformes)
  *                       + requisitos da auditoria ligados a Combustíveis
  *   Caixa (cx)        ← requisitos da auditoria ligados a Caixa / Valores
  *   Pessoas (pe)      ← requisitos da auditoria ligados a Pessoas e Gestão

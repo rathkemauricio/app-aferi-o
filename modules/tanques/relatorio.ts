@@ -1,4 +1,4 @@
-// Relatório da conferência de estoque (PDF A4 paisagem). Fica fora do TanquesModule para a Agenda (Realizados) poder
+// Relatório da medição de tanques (PDF A4 paisagem). Fica fora do TanquesModule para a Agenda (Realizados) poder
 // gerar o PDF sem levar o módulo inteiro para o código inicial da web.
 import { esc } from '../../lib/util';
 import { dataBR, fmtL, fmtSinal, type Medicao, resumo } from './model';
@@ -7,7 +7,7 @@ const AZUL = '#0f1f3d'; // azul-marinho da marca
 
 /** Relatório da medição (A4 paisagem): tanques medidos + conferência por combustível (venda unificada) + total geral. */
 /** Título impresso no topo do PDF da conferência (e nome do arquivo), com a data da medição. */
-export const tituloMedicao = (m: Pick<Medicao, 'data'>, filialNome: string) => `Conferência de estoque de combustíveis · ${filialNome} · ${dataBR(m.data)}`;
+export const tituloMedicao = (m: Pick<Medicao, 'data'>, filialNome: string) => `Medição de tanques · ${filialNome} · ${dataBR(m.data)}`;
 
 export function relatorioHtml(m: Medicao, filialNome: string, nomeComb: (id: string) => string) {
   const r = resumo(m);
@@ -16,7 +16,7 @@ export function relatorioHtml(m: Medicao, filialNome: string, nomeComb: (id: str
   const pc = (v: number | null) => (v === null ? '—' : `${fmtSinal(Math.round(v * 100) / 100)}%`);
   const tanques = m.tanques.map(l => `<tr><td>${esc(l.tanque)}</td><td>${esc(nomeComb(l.combustivel))}</td><td class="n">${n(l.metragem)}</td><td class="n">${n(l.litros)}${l.litros === null ? '' : `<br><span class="peq">${l.litrosTabela ? `tabela ${esc(l.litrosTabela)}` : 'digitado'}</span>`}</td><td class="n">${n(l.informada)}${l.informadaDe ? `<br><span class="peq">medição de ${dataBR(l.informadaDe)}</span>` : ''}</td></tr>`).join('');
   const conferencia = [...r.porCombustivel, r.geral].map(x => `<tr${x.combustivel === 'Total' ? ' class="tot"' : ''}><td>${x.combustivel === 'Total' ? 'Total geral' : esc(nomeComb(x.combustivel))}</td><td>${esc(x.tanques.join(', '))}</td><td class="n">${n(x.litros)}</td><td class="n">${n(x.venda)}</td><td class="n"><b>${n(x.total)}</b></td><td class="n">${n(x.informada)}</td><td class="n">${n(x.recebimento)}</td><td class="n ${cor(x.resultado)}"><b>${fmtSinal(x.resultado)}</b></td><td class="n">${pc(x.pct)}</td></tr>`).join('');
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Conferência de estoque de combustíveis · ${esc(filialNome)}</title><style>
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Medição de tanques · ${esc(filialNome)}</title><style>
 @page{size:A4 landscape;margin:10mm}body{font:11px Arial,sans-serif;color:#1b2230;margin:0}h1{font-size:17px;margin:0 0 2px;color:${AZUL}}.sub{color:#5b6475;margin-bottom:8px}
 h2{font-size:12.5px;margin:12px 0 4px;color:${AZUL}}table{width:100%;border-collapse:collapse}th{background:${AZUL};color:#fff;text-align:left;padding:4px 5px;font-size:10px}td{border-bottom:1px solid #e3e6ec;padding:3px 5px}
 .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.neg{color:#c0262d}.pos{color:#a86400}.tot td{font-weight:700;background:#eef4f6;border-top:2px solid ${AZUL}}

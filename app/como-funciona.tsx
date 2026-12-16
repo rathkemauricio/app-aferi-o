@@ -115,7 +115,7 @@ function Pagina() {
           </View>
           <Revela atraso={120} style={{ marginTop: desktop ? 0 : 28 }}>
             <View style={{ flexDirection: 'row', gap: 16, justifyContent: 'center' }}>
-              <Celular src={require('../assets/site/celular-tanques.jpg')} largura={larguraCel} legenda="Conferência de estoque: litros pela régua" />
+              <Celular src={require('../assets/site/celular-tanques.jpg')} largura={larguraCel} legenda="Medição de tanques: litros pela régua" />
               <Celular src={require('../assets/site/celular-afericao.jpg')} largura={larguraCel} legenda="Aferição dos bicos, um por um" />
             </View>
           </Revela>

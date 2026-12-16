@@ -72,11 +72,11 @@ export default function TanquesModule() {
       <View style={s.header}>
         <BotaoVoltar label={pilha.length > 1 ? 'Voltar' : 'Voltar aos módulos'} onPress={voltar} />
         <MarcaModulo icon={RulerIcon} />
-        <View style={s.flex}><Text style={s.brandName} numberOfLines={1}>Conferência de Estoque</Text><Text style={t.caption}>Combustíveis: medição dos tanques</Text></View>
+        <View style={s.flex}><Text style={s.brandName} numberOfLines={1}>Medição de Tanques</Text><Text style={t.caption}>Combustíveis: estoque medido, venda e recebimento</Text></View>
         {dados.status === 'error' ? <StatusPill icon={CloudSlashIcon} label="Sem sincronizar" tone="warning" /> : <StatusPill icon={CloudCheckIcon} label="Sincronizado" tone="success" />}
       </View>
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
-        {dados.loaded ? corpo() : <Carregando texto="Carregando a Conferência de Estoque…" />}
+        {dados.loaded ? corpo() : <Carregando texto="Carregando a Medição de Tanques…" />}
       </ScrollView>
     </SafeAreaView>
   );

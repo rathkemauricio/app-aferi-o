@@ -30,7 +30,7 @@ export type Realizado = {
 
 const TIPOS: Record<Realizado['tipo'], { rotulo: string; icone: Icon; tint: Tint }> = {
   inventario: { rotulo: 'Inventário encerrado', icone: BarcodeIcon, tint: 'amber' },
-  medicao: { rotulo: 'Conferência de estoque', icone: RulerIcon, tint: 'sky' },
+  medicao: { rotulo: 'Medição de tanques', icone: RulerIcon, tint: 'sky' },
   afericao: { rotulo: 'Aferição', icone: GasPumpIcon, tint: 'indigo' },
   auditoria: { rotulo: 'Auditoria', icone: ClipboardTextIcon, tint: 'emerald' },
 };
@@ -65,7 +65,7 @@ export function useRealizados(filiais: Filial[], filialId: string) {
       const g = resumoMedicao(m).geral;
       out.push({
         id: `med:${m.id}`, dia: m.data, filialId: m.filial_id, tipo: 'medicao',
-        titulo: 'Conferência de estoque de combustíveis', detalhe: `${m.tanques.length} tanque(s) · resultado ${fmtSinal(g.resultado)} L · ${m.responsavel_nome || '—'}`,
+        titulo: 'Medição de tanques', detalhe: `${m.tanques.length} tanque(s) · resultado ${fmtSinal(g.resultado)} L · ${m.responsavel_nome || '—'}`,
         pdf: () => imprimirHtml(relatorioMedicao(m, nome(m.filial_id), nomeComb), tituloMedicao(m, nome(m.filial_id)), true),
       });
     });

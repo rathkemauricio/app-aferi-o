@@ -404,7 +404,7 @@ export function lerCroquiAntigo(json: string): { nome: string; bandeira: string;
 }
 
 /* =====================================================================
-   Espelho dos tanques cadastrados (Conferência de Estoque → Tanques da filial / PDF da filial)
+   Espelho dos tanques cadastrados (Medição de Tanques → Tanques da filial / PDF da filial)
    ===================================================================== */
 export type TanqueCadastro = { id: string; numero: string; combustivel: string; capacidade?: number | null };
 export const numeroDoTanque = (label: string) => String(label ?? '').trim().replace(/^tanque\s*/i, '').trim().toLowerCase();

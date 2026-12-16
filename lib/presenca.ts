@@ -102,7 +102,7 @@ export const estaOnline = (p: Pick<Presenca, 'visto_em'>, agora = Date.now()) =>
 
 /** Nome da tela pela rota (/coleta → Contagens). */
 const TELAS: Record<string, string> = {
-  '': 'Início', coleta: 'Contagens', afericoes: 'Aferições', tanques: 'Conferência de Estoque', auditoria: 'Auditoria', tempos: 'Tempos e Movimentos',
+  '': 'Início', coleta: 'Contagens', afericoes: 'Aferições', tanques: 'Medição de Tanques', auditoria: 'Auditoria', tempos: 'Tempos e Movimentos',
   inventarios: 'Inventários', riscos: 'Mapa de Risco', agenda: 'Agenda', croqui: 'Croqui', filiais: 'Filiais', usuarios: 'Usuários e permissões',
   configuracoes: 'Configurações', conta: 'Minha conta', plataforma: 'Empresas e planos', rastro: 'Rastreabilidade', online: 'Quem está online',
   tutoriais: 'Tutoriais', bandeiras: 'Bandeiras', combustiveis: 'Combustíveis', wiki: 'Wiki',

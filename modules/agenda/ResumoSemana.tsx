@@ -12,7 +12,7 @@ import { dataDe, diaLongo, diasDaSemana, type Evento, horario, MESES, ocorreEm }
 
 const ROTULO_REALIZADO: Record<Realizado['tipo'], [string, string]> = {
   inventario: ['inventário encerrado', 'inventários encerrados'],
-  medicao: ['conferência de estoque', 'conferências de estoque'],
+  medicao: ['medição de tanques', 'medições de tanques'],
   afericao: ['aferição', 'aferições'],
   auditoria: ['auditoria concluída', 'auditorias concluídas'],
 };

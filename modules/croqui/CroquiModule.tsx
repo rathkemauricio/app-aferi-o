@@ -23,7 +23,7 @@ import {
   nBicos, novoItem, novoItemId, PALETA_CLARA, PALETA_ESCURA, resumo, T, tipoDoCombustivel, tiposBomba, VH, VW,
 } from './model';
 
-/** Bomba ou tanque que vem do cadastro (Aferições → Filiais; Conferência de Estoque → Tanques): no croqui só muda de posição. */
+/** Bomba ou tanque que vem do cadastro (Aferições → Filiais; Medição de Tanques → Tanques): no croqui só muda de posição. */
 const espelhada = (i: Item) => (T[i.type]?.k === 'b' || T[i.type]?.k === 't') && !!i.ref;
 /** Nome do elemento para listas e avisos: "Bomba 3", "Tanque 2", "Loja (Conveniência)"… */
 function nomeItem(i: Item) {
@@ -57,7 +57,7 @@ export default function CroquiModule() {
   // Só grava o espelho depois de sincronizar: num aparelho novo, o croqui do servidor ainda pode estar chegando.
   const podeGravarEspelho = !filialConta && docsSnap.loaded && (!isSyncEnabled() || docsCol.pulledOnce);
   const tipo = useCallback((nome: string) => tipoDoCombustivel(nome, catalogo), [catalogo]);
-  // Tanques cadastrados da filial (Conferência de Estoque) também entram no croqui; as ligações aos bicos vêm do cadastro de bicos (3D).
+  // Tanques cadastrados da filial (Medição de Tanques) também entram no croqui; as ligações aos bicos vêm do cadastro de bicos (3D).
   const tqSnap = useCollection(tanquesCol);
   useEffect(() => { void tanquesCol.sync(); }, []);
   const tanques = useMemo(() => tqSnap.list.filter(x => x.filial_id === filial?.id).map(x => ({ id: x.id, numero: x.numero, combustivel: x.combustivel, capacidade: x.capacidade ?? null })), [tqSnap.list, filial?.id]);
@@ -125,7 +125,7 @@ export default function CroquiModule() {
   // Bombas do cadastro não são excluídas nem duplicadas aqui: saem do croqui só quando saem do cadastro.
   const excluir = (alvo: Item | null = item) => {
     if (!alvo) return;
-    if (espelhada(alvo)) { notify('Elemento do cadastro', `${nomeItem(alvo)} vem do cadastro da filial: sai do croqui quando sair do cadastro (${T[alvo.type]?.k === 't' ? 'Conferência de Estoque → Tanques' : 'Aferições → Filiais'}).`); return; }
+    if (espelhada(alvo)) { notify('Elemento do cadastro', `${nomeItem(alvo)} vem do cadastro da filial: sai do croqui quando sair do cadastro (${T[alvo.type]?.k === 't' ? 'Medição de Tanques → Tanques' : 'Aferições → Filiais'}).`); return; }
     const fs = filhosDaIlha(items, alvo);
     const levar = fs.filter(f => !espelhada(f));
     const ficam = fs.length - levar.length;
@@ -273,7 +273,7 @@ export default function CroquiModule() {
                     <StatusPill label="Do cadastro" tone="accent" />
                   </View>
                   {item.fuels?.[0] && T[item.fuels[0]] ? <View style={s.row}><View style={[s.swatch, { backgroundColor: T[item.fuels[0]].c }]} /><Text style={t.body}>{T[item.fuels[0]].n}</Text></View> : null}
-                  <Text style={t.caption}>Número e combustível vêm do cadastro de tanques da filial (Conferência de Estoque → Tanques da filial, ou o PDF da filial no painel web). Aqui você só posiciona e gira o tanque.</Text>
+                  <Text style={t.caption}>Número e combustível vêm do cadastro de tanques da filial (Medição de Tanques → Tanques da filial, ou o PDF da filial no painel web). Aqui você só posiciona e gira o tanque.</Text>
                 </> : espelhada(item) ? <>
                   <View style={s.row}>
                     <GasPumpIcon size={18} color={colors.accentText} weight="duotone" />
@@ -328,7 +328,7 @@ export default function CroquiModule() {
                         );
                       })}
                     </View>
-                    <Text style={t.caption}>Os tanques do croqui (número e combustível) entram prontos na Conferência de Estoque de Combustíveis desta filial.</Text>
+                    <Text style={t.caption}>Os tanques do croqui (número e combustível) entram prontos na Medição de Tanques desta filial.</Text>
                   </View>
                 )}
                 {T[item.type]?.k === 'b' && !espelhada(item) && <>
@@ -402,7 +402,7 @@ export default function CroquiModule() {
             <View style={s.row}>
               <GasPumpIcon size={16} color={colors.textMuted} />
               <Text style={[t.caption, s.flex]}>
-                As bombas e os bicos vêm do cadastro da filial (Aferições → Filiais) e os tanques, do cadastro de tanques (Conferência de Estoque). {bombas.length ? `${bombas.length} bomba(s)` : 'Nenhuma bomba'} e {tanques.length ? `${tanques.length} tanque(s)` : 'nenhum tanque'} cadastrados: arraste cada um para o lugar certo.
+                As bombas e os bicos vêm do cadastro da filial (Aferições → Filiais) e os tanques, do cadastro de tanques (Medição de Tanques). {bombas.length ? `${bombas.length} bomba(s)` : 'Nenhuma bomba'} e {tanques.length ? `${tanques.length} tanque(s)` : 'nenhum tanque'} cadastrados: arraste cada um para o lugar certo.
               </Text>
             </View>
             {GRUPOS.filter(g => g !== 'Bombas').map(g => (

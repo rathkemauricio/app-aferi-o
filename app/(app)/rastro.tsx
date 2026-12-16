@@ -23,7 +23,7 @@ const dataHora = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '
 /** Módulos (grupos de tabelas) para o filtro. */
 const MODULOS: { id: string; rotulo: string; tabelas: string[] }[] = [
   { id: 'contagens', rotulo: 'Contagens', tabelas: ['ce_inventarios', 'ce_contagens', 'ce_coletas', 'ce_bases', 'ce_classes', 'funcao:coleta-erp'] },
-  { id: 'tanques', rotulo: 'Conferência de estoque', tabelas: ['tq_medicoes', 'tq_tabelas', 'tq_tanques'] },
+  { id: 'tanques', rotulo: 'Medição de tanques', tabelas: ['tq_medicoes', 'tq_tabelas', 'tq_tanques'] },
   { id: 'afericoes', rotulo: 'Aferições', tabelas: ['service_records'] },
   { id: 'auditoria', rotulo: 'Auditoria', tabelas: ['aud_auditorias', 'aud_modelos'] },
   { id: 'inventarios', rotulo: 'Inventários', tabelas: ['inv_inventarios', 'inv_categorias'] },

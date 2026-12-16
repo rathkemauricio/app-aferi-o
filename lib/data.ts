@@ -12,7 +12,7 @@ export type Filial = SyncRow & {
 };
 /**
  * Centro de distribuição: classificação no campo da bandeira (pedido do usuário, 23/11/2026). CD não tem croqui,
- * bombas nem tanques: fica fora do Croqui, das Aferições e da Conferência de Estoque, e o Tempos e Movimentos mede
+ * bombas nem tanques: fica fora do Croqui, das Aferições e da Medição de Tanques, e o Tempos e Movimentos mede
  * pelos critérios de CD.
  */
 export const BANDEIRA_CD = 'cd';

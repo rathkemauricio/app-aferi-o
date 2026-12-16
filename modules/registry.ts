@@ -90,8 +90,8 @@ export const MODULES: AppModule[] = [
   },
   {
     id: 'tanques',
-    name: 'Conferência de Estoque de Combustíveis',
-    curto: 'Conferência de Estoque',
+    name: 'Medição de Tanques',
+    curto: 'Medição de Tanques',
     description: 'Medição dos tanques de combustível por filial: estoque medido, venda, recebimento e resultado (sobra ou falta).',
     icon: RulerIcon,
     tint: 'sky',

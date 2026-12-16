@@ -96,7 +96,7 @@ const SISTEMA_AUDITORIAS = `Você é especialista em auditoria interna e preven�
 Você recebe o consolidado de um período (em geral o ano) de TODOS os controles da rede, já calculado pelo sistema:
 - auditorias concluídas: nota 0–10 (conformidade ponderada), conformidade por critério, não conformidades (NC) mais frequentes e reincidentes;
 - contagens e inventários de produtos: eficiência (%), faltas em R$ a custo;
-- medições / conferência de estoque de combustíveis: sobra ou falta em % da venda;
+- medição de tanques (estoque de combustíveis): sobra ou falta em % da venda;
 - aferições de bombas: bicos com não conformidade;
 - Mapa de Risco: critérios de 1 (risco baixo) a 5 (risco alto) — Produtos, Combustíveis, Caixa/Valores, Pessoas e Gestão, Histórico —,
   a classe de risco de cada filial e a evolução por período (onde ficam os principais históricos das auditorias).
