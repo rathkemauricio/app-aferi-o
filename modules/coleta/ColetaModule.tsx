@@ -425,7 +425,8 @@ function ListaContagens({ dados, nav, seletor }: { dados: Dados; nav: Nav; selet
   }, [filtrados, dados.filiais]); // eslint-disable-line react-hooks/exhaustive-deps
   const podeAbrir = perm.pode('coleta.abrir') && isSupabaseConfigured;
   const plural = (n: number, um: string, varios: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`;
-  const cartao = (x: ItemContagem) => <ItemDeContagem key={x.ct?.id ?? x.inv.id} x={x} dados={dados} nav={nav} mostrarFilial={!porFilial} />;
+  // A filial já está no título (conta da filial) ou no cabeçalho do grupo (auditoria): o cartão não repete.
+  const cartao = (x: ItemContagem) => <ItemDeContagem key={x.ct?.id ?? x.inv.id} x={x} dados={dados} nav={nav} mostrarFilial={false} />;
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <Topo titulo={filialConta ? 'Contagens da filial' : 'Contagens'} sub={filialConta ? `${filialCurta(dados, filialConta)} · ${usuario}` : `Usuário ${usuario}`} onVoltar={nav.voltar} />
@@ -436,7 +437,7 @@ function ListaContagens({ dados, nav, seletor }: { dados: Dados; nav: Nav; selet
           { id: 'concluidas', titulo: 'Concluídas', sub: plural(itens.length - nAndamento, 'contagem', 'contagens') },
         ]} valor={aba} onChange={setAba} /></Alvo>
         {aba === 'andamento' && filialConta ? <Alvo id="contagens-leitor"><LeitorDaFilial /></Alvo> : null}
-        {daAba.length ? <FiltrosEncerrados valor={filtros} onChange={setFiltros} pessoas={pessoas} filiais={porFilial ? filiais : []} nomeFilial={nome} rotuloData="Data da contagem" rotuloQuem="Aberta por" /> : null}
+        {daAba.length ? <FiltrosEncerrados valor={filtros} onChange={setFiltros} pessoas={pessoas} filiais={porFilial ? filiais : []} nomeFilial={nome} rotuloData="Data da contagem" rotuloQuem="Aberta por" recolhivel /> : null}
         {!daAba.length
           ? <EmptyState icon={BarcodeIcon} title={aba === 'andamento' ? 'Nenhuma contagem em andamento' : 'Nenhuma contagem concluída'}
               text={aba === 'andamento' ? (podeAbrir ? 'Toque em Abrir contagem: carregue o PDF de saldos da hora, escolha o método e as categorias e comece a contar.' : 'As contagens abertas aparecem aqui.') : 'As contagens finalizadas aparecem aqui, com o resultado. Ficam como foram lançadas: só o administrador reabre.'} />
@@ -620,19 +621,36 @@ function Fichas<T extends string>({ opcoes, valor, onChange, rotulo }: { opcoes:
 }
 
 const TODOS = '__todos__';
-function FiltrosEncerrados({ valor: f, onChange, pessoas, filiais, nomeFilial: nome, rotuloData = 'Data de abertura', rotuloQuem = 'Aberto por' }: {
+function FiltrosEncerrados({ valor: f, onChange, pessoas, filiais, nomeFilial: nome, rotuloData = 'Data de abertura', rotuloQuem = 'Aberto por', recolhivel = false }: {
   valor: FiltrosEnc; onChange: (f: FiltrosEnc) => void; pessoas: string[]; filiais: string[]; nomeFilial: (id: string) => string; rotuloData?: string; rotuloQuem?: string;
+  /** Começa fechado (só o resumo dos filtros); toque para abrir. */
+  recolhivel?: boolean;
 }) {
   const c = useCores();
+  const [aberto, setAberto] = useState(!recolhivel);
   const mudar = (m: Partial<FiltrosEnc>) => onChange({ ...f, ...m });
   const ativo = f.periodo !== 'tudo' || !!f.quem || !!f.filial;
   const dataRuim = (v: string) => v.length === 10 && !isoDeBR(v);
+  const resumo = [f.periodo === 'datas' ? [f.de, f.ate].filter(Boolean).join(' a ') || ROTULO_PERIODO.datas : ROTULO_PERIODO[f.periodo], f.quem, f.filial ? nome(f.filial) : null].filter(Boolean).join(' · ');
+  // Abrir/fechar e "Limpar" são botões irmãos (botão dentro de botão quebra no navegador).
+  const titulo = <>
+    <MagnifyingGlassIcon size={16} color={c.textMuted} />
+    <Text style={[k.b, { color: c.text, fontSize: 15 }]}>Filtros</Text>
+    <Text style={[k.cap, { color: ativo ? c.accentText : c.textMuted, flex: 1 }]} numberOfLines={1}>{resumo}</Text>
+    {recolhivel ? <CaretDownIcon size={16} color={c.textMuted} style={aberto ? { transform: [{ rotate: '180deg' }] } : undefined} /> : null}
+  </>;
+  const cabecalho = (
+    <View style={k.linha}>
+      {recolhivel
+        ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: aberto }} onPress={() => setAberto(v => !v)} style={[k.linha, { flex: 1 }]}>{titulo}</Pressable>
+        : <View style={[k.linha, { flex: 1 }]}>{titulo}</View>}
+      {ativo ? <Pressable accessibilityRole="button" hitSlop={8} onPress={() => onChange(FILTROS_VAZIOS)}><Text style={[k.b, { color: c.accentText, fontSize: 13.5 }]}>Limpar</Text></Pressable> : null}
+    </View>
+  );
+  if (recolhivel && !aberto) return <Cartao style={{ paddingVertical: 12 }}>{cabecalho}</Cartao>;
   return (
     <Cartao style={{ gap: 10 }}>
-      <View style={k.linha}>
-        <Text style={[k.b, { color: c.text, fontSize: 15, flex: 1 }]}>Filtros</Text>
-        {ativo ? <Pressable accessibilityRole="button" hitSlop={8} onPress={() => onChange(FILTROS_VAZIOS)}><Text style={[k.b, { color: c.accentText, fontSize: 13.5 }]}>Limpar filtros</Text></Pressable> : null}
-      </View>
+      {cabecalho}
       <Rotulo>{rotuloData}</Rotulo>
       <Fichas opcoes={['tudo', '30', '90', 'ano', 'datas'] as Periodo[]} valor={f.periodo} onChange={p => mudar({ periodo: p })} rotulo={p => ROTULO_PERIODO[p]} />
       {f.periodo === 'datas' ? (
