@@ -75,10 +75,22 @@ export function useOrganograma() {
   return { cargos: c.list, arvore, loaded: c.loaded, status: combinedStatus([c.status]) };
 }
 
-export function salvarCargo(c: Cargo) { cargosCol.put({ ...c, nome: c.nome.trim() || 'Sem nome' }); }
-/** Exclui o cargo e toda a equipe abaixo dele (exclusão lógica). */
-export function excluirCargo(n: No) {
-  const ids = descendentes(n);
-  const agora = new Date().toISOString();
-  cargosCol.putMany([...ids].map(id => cargosCol.get(id)).filter((x): x is Cargo => !!x).map(x => ({ ...x, deleted_at: agora })));
+/**
+ * Só as colunas de org_cargos. A edição recebe o nó da árvore (No), que traz pai/filhos (referência circular) e
+ * nivel/area/corFinal/folhas: mandados ao servidor, o envio falhava e a alteração se perdia ao recarregar.
+ */
+function soColunas(c: Cargo): Cargo {
+  return {
+    id: c.id, pai_id: c.pai_id ?? null, nome: c.nome, tipo: c.tipo ?? '', proposito: c.proposito ?? '',
+    atividades: [...(c.atividades ?? [])], indicadores: (c.indicadores ?? []).map(i => ({ titulo: i.titulo, descricao: i.descricao })),
+    observacoes: c.observacoes ?? '', ocupante: c.ocupante ?? '', pessoas: c.pessoas ?? '', cor: c.cor ?? null, ordem: c.ordem ?? 0,
+    deleted_at: c.deleted_at ?? null, ...(c.updated_at ? { updated_at: c.updated_at } : {}),
+  };
 }
+
+export function salvarCargo(c: Cargo) { cargosCol.put(soColunas({ ...c, nome: c.nome.trim() || 'Sem nome' })); }
+/**
+ * Exclui o cargo e toda a equipe abaixo dele (exclusão lógica). Pelo remove(): o put() da coleção sempre limpa
+ * deleted_at, então gravar a linha com deleted_at preenchido não excluía nada.
+ */
+export function excluirCargo(n: No) { descendentes(n).forEach(id => cargosCol.remove(id)); }
