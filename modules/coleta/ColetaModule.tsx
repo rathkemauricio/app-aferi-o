@@ -245,20 +245,49 @@ function ListaInventarios({ dados, nav }: { dados: Dados; nav: Nav }) {
   useEffect(() => { if (isSupabaseConfigured) void statusErp().then(r => setPetros(r.petros)).catch(() => setPetros(null)); }, []);
   const ultimaCarga = dados.inventarios.map(i => i.erp_em).filter(Boolean).sort().pop();
   const sub = filialConta ? `Filial ${filialCurta(dados, filialConta)} · ${usuario}` : `Usuário ${usuario} · ${petros ? 'Petros conectado (API)' : ultimaCarga ? `Petros carregado ${new Date(ultimaCarga).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : 'Petros por arquivo'}`;
-  // Em aberto: um cartão por inventário (a filial pode ter vários abertos). Encerrados: os mais recentes primeiro.
-  const abertos = useMemo(() => dados.inventarios.filter(i => i.status !== 'encerrado').sort((a, b) => nomeFilial(dados, a.filial_id).localeCompare(nomeFilial(dados, b.filial_id), 'pt-BR', { numeric: true }) || b.codigo.localeCompare(a.codigo)), [dados]);
-  const encerrados = useMemo(() => dados.inventarios.filter(i => i.status === 'encerrado').sort((a, b) => (b.encerrado_em ?? '').localeCompare(a.encerrado_em ?? '')), [dados.inventarios]);
-  const lista = aba === 'abertos' ? abertos : encerrados;
+  const [filtros, setFiltros] = useState<FiltrosEnc>(FILTROS_VAZIOS);
+  const [verTodos, setVerTodos] = useState<Set<string>>(new Set());
+  const nome = (id: string) => nomeFilial(dados, id);
+  const porNome = (a: string, b: string) => nome(a).localeCompare(nome(b), 'pt-BR', { numeric: true });
+  // Em aberto: agrupado por filial (a filial pode ter vários abertos); as filiais sem inventário aberto vêm depois.
+  const abertos = useMemo(() => dados.inventarios.filter(i => i.status !== 'encerrado'), [dados.inventarios]);
+  const gruposAbertos = useMemo(() => agrupar(abertos, (a, b) => b.codigo.localeCompare(a.codigo)).sort((a, b) => porNome(a[0], b[0])), [abertos, dados.filiais]); // eslint-disable-line react-hooks/exhaustive-deps
+  const encerrados = useMemo(() => dados.inventarios.filter(i => i.status === 'encerrado'), [dados.inventarios]);
+  const semAberto = useMemo(() => {
+    if (filialConta) return [];
+    const comAberto = new Set(abertos.map(i => i.filial_id));
+    return dados.filiais.filter(f => !comAberto.has(f.id)).map(f => {
+      const enc = encerrados.filter(i => i.filial_id === f.id);
+      return { id: f.id, n: enc.length, ultimo: enc.map(i => i.encerrado_em ?? '').sort().pop() ?? '' };
+    }).sort((a, b) => porNome(a.id, b.id));
+  }, [abertos, encerrados, dados.filiais, filialConta]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Encerrados: filtros (data de abertura, quem abriu, filial) e agrupados por filial, os mais recentes primeiro.
+  const pessoas = useMemo(() => [...new Set(encerrados.map(i => i.criado_por_nome?.trim()).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b, 'pt-BR')), [encerrados]);
+  const filiaisEnc = useMemo(() => [...new Set(encerrados.map(i => i.filial_id))].sort(porNome), [encerrados, dados.filiais]); // eslint-disable-line react-hooks/exhaustive-deps
+  const filtrados = useMemo(() => filtrarEncerrados(encerrados, filtros), [encerrados, filtros]);
+  const gruposEnc = useMemo(() => agrupar(filtrados, (a, b) => (b.encerrado_em ?? '').localeCompare(a.encerrado_em ?? '')).sort((a, b) => porNome(a[0], b[0])), [filtrados, dados.filiais]); // eslint-disable-line react-hooks/exhaustive-deps
   const reabrirSeLivre = (i: Inventario) => {
     confirmAction(`Reabrir ${i.codigo}?`, 'O inventário volta para as filiais em aberto e as contagens voltam a aceitar leituras.', 'Reabrir', () => { reabrirInventario(i); setAba('abertos'); });
   };
+  const verHistorico = (filial: string) => { setFiltros({ ...FILTROS_VAZIOS, filial }); setAba('encerrados'); };
+  const cartao = (i: Inventario) => {
+    const enc = i.status === 'encerrado';
+    return (
+      <Deslizavel key={i.id} raio={16} direita={enc ? ARRASTE_REABRIR : ARRASTE_EDITAR} esquerda={ARRASTE_EXCLUIR}
+        onDireita={() => (enc ? reabrirSeLivre(i) : nav.ir({ n: 'editarInv', id: i.id }))}
+        onEsquerda={() => excluirInventario(i, dados.contagens.filter(x => x.inventario_id === i.id))}>
+        <CartaoInventario inv={i} dados={dados} agrupado onPress={() => nav.ir(enc ? { n: 'relatorio', inv: i.id } : { n: 'inventario', id: i.id })} />
+      </Deslizavel>
+    );
+  };
+  const plural = (n: number, um: string, varios: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`;
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <Topo titulo={filialConta ? 'Contagens da filial' : 'Inventários'} sub={sub} onVoltar={nav.voltar} />
       <Corpo rodape={<Alvo id="contagens-abrir"><Botao titulo="Abrir inventário" onPress={() => nav.ir({ n: 'abrir' })} desabilitado={!isSupabaseConfigured} /></Alvo>}>
         <Alvo id="contagens-abas"><Segmentos opcoes={[
-          { id: 'abertos', titulo: 'Em aberto', sub: `${abertos.length} inventário${abertos.length === 1 ? '' : 's'}` },
-          { id: 'encerrados', titulo: 'Encerrados', sub: `${encerrados.length} inventário${encerrados.length === 1 ? '' : 's'}` },
+          { id: 'abertos', titulo: 'Em aberto', sub: plural(abertos.length, 'inventário', 'inventários') },
+          { id: 'encerrados', titulo: 'Encerrados', sub: plural(encerrados.length, 'inventário', 'inventários') },
         ]} valor={aba} onChange={setAba} /></Alvo>
         {aba === 'abertos' && filialConta ? <Alvo id="contagens-leitor"><LeitorDaFilial /></Alvo> : null}
         {aba === 'abertos' && !filialConta ? (
@@ -273,28 +302,174 @@ function ListaInventarios({ dados, nav }: { dados: Dados; nav: Nav }) {
             </View>
           </Cartao></Alvo>
         ) : null}
-        {!lista.length
-          ? (aba === 'abertos'
+
+        {aba === 'abertos' ? <>
+          {!gruposAbertos.length
             ? <EmptyState icon={PackageIcon} title={filialConta ? 'Nenhuma contagem aberta' : 'Nenhum inventário aberto'} text={filialConta ? 'Toque em Abrir inventário e carregue os saldos do Petros da filial.' : 'Toque em Abrir inventário: escolha a filial e carregue os saldos do Petros.'} />
-            : <EmptyState icon={PackageIcon} title="Nenhum inventário encerrado" text="Os inventários finalizados aparecem aqui, com o relatório e a opção de reabrir." />)
-          : <>
-            <Text style={[k.secao, { color: c.text }]}>{aba === 'abertos' ? 'Inventários abertos' : 'Inventários encerrados'}</Text>
-            <Text style={[k.cap, { color: c.textMuted }]}>{aba === 'abertos'
-              ? 'Toque no inventário para ver as contagens. Arraste para a direita para editar ou para a esquerda para excluir.'
-              : 'Toque para ver o relatório. Arraste para a direita para reabrir ou para a esquerda para excluir.'}</Text>
-            {lista.map(i => {
-              const enc = i.status === 'encerrado';
-              return (
-                <Deslizavel key={i.id} raio={16} direita={enc ? ARRASTE_REABRIR : ARRASTE_EDITAR} esquerda={ARRASTE_EXCLUIR}
-                  onDireita={() => (enc ? reabrirSeLivre(i) : nav.ir({ n: 'editarInv', id: i.id }))}
-                  onEsquerda={() => excluirInventario(i, dados.contagens.filter(x => x.inventario_id === i.id))}>
-                  <CartaoInventario inv={i} dados={dados} onPress={() => nav.ir(enc ? { n: 'relatorio', inv: i.id } : { n: 'inventario', id: i.id })} />
-                </Deslizavel>
-              );
-            })}
-          </>}
+            : <>
+              <Text style={[k.secao, { color: c.text }]}>{filialConta ? 'Inventários abertos' : `Filiais com inventário aberto · ${gruposAbertos.length}`}</Text>
+              <Text style={[k.cap, { color: c.textMuted }]}>Toque no inventário para ver as contagens. Arraste para a direita para editar ou para a esquerda para excluir.</Text>
+              {gruposAbertos.map(([fid, lista]) => (
+                <View key={fid} style={k.grupo}>
+                  <CabecaFilial nome={nome(fid)} detalhe={plural(lista.length, 'inventário aberto', 'inventários abertos')} />
+                  {lista.map(cartao)}
+                </View>
+              ))}
+            </>}
+          {semAberto.length ? <>
+            <Text style={[k.secao, { color: c.text }]}>Sem inventário aberto · {semAberto.length}</Text>
+            <Cartao style={{ paddingVertical: 4, gap: 0 }}>
+              {semAberto.map((f, n) => (
+                <Pressable key={f.id} accessibilityRole="button" onPress={() => (f.n ? verHistorico(f.id) : nav.ir({ n: 'abrir' }))}
+                  style={({ pressed }) => [k.linha, k.filialLinha, n > 0 && { borderTopWidth: 1, borderTopColor: c.border }, pressed && { opacity: 0.7 }]}>
+                  <StorefrontIcon size={18} color={c.textMuted} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[k.b, { color: c.text, fontSize: 15 }]} numberOfLines={1}>{nome(f.id)}</Text>
+                    <Text style={[k.cap, { color: c.textMuted }]}>{f.n ? `${plural(f.n, 'encerrado', 'encerrados')} · último em ${dataBR(f.ultimo)}` : 'Nenhum inventário ainda'}</Text>
+                  </View>
+                  <CaretRightIcon size={16} color={c.textMuted} />
+                </Pressable>
+              ))}
+            </Cartao>
+          </> : null}
+        </> : <>
+          {encerrados.length ? <FiltrosEncerrados valor={filtros} onChange={setFiltros} pessoas={pessoas} filiais={filialConta ? [] : filiaisEnc} nomeFilial={nome} /> : null}
+          {!encerrados.length
+            ? <EmptyState icon={PackageIcon} title="Nenhum inventário encerrado" text="Os inventários finalizados aparecem aqui, com o relatório e a opção de reabrir." />
+            : !filtrados.length
+              ? <EmptyState icon={MagnifyingGlassIcon} title="Nada com esses filtros" text="Mude o período, quem abriu ou a filial." action={{ label: 'Limpar filtros', onPress: () => setFiltros(FILTROS_VAZIOS) }} />
+              : <>
+                <Text style={[k.secao, { color: c.text }]}>{plural(filtrados.length, 'inventário encerrado', 'inventários encerrados')}{filialConta ? '' : ` · ${plural(gruposEnc.length, 'filial', 'filiais')}`}</Text>
+                <Text style={[k.cap, { color: c.textMuted }]}>Toque para ver o relatório. Arraste para a direita para reabrir ou para a esquerda para excluir.</Text>
+                {gruposEnc.map(([fid, lista]) => {
+                  const todos = verTodos.has(fid) || lista.length <= ENC_POR_FILIAL + 1;
+                  return (
+                    <View key={fid} style={k.grupo}>
+                      <CabecaFilial nome={nome(fid)} detalhe={`${plural(lista.length, 'encerrado', 'encerrados')} · último em ${dataBR(lista[0].encerrado_em)}`} />
+                      {(todos ? lista : lista.slice(0, ENC_POR_FILIAL)).map(cartao)}
+                      {lista.length > ENC_POR_FILIAL + 1 ? (
+                        <Pressable accessibilityRole="button" onPress={() => setVerTodos(v => { const n = new Set(v); if (n.has(fid)) n.delete(fid); else n.add(fid); return n; })}
+                          style={({ pressed }) => [k.verMais, { borderColor: c.border, backgroundColor: c.surface }, pressed && { opacity: 0.7 }]}>
+                          <Text style={[k.b, { color: c.text, fontSize: 14 }]}>{todos ? 'Mostrar menos' : `Ver todos os ${lista.length}`}</Text>
+                          <CaretDownIcon size={14} color={c.text} style={todos ? { transform: [{ rotate: '180deg' }] } : undefined} />
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  );
+                })}
+              </>}
+        </>}
       </Corpo>
     </View>
+  );
+}
+
+/** Inventários por filial: [filial_id, inventários na ordem pedida][]. */
+function agrupar(lista: Inventario[], ordem: (a: Inventario, b: Inventario) => number): [string, Inventario[]][] {
+  const m = new Map<string, Inventario[]>();
+  lista.forEach(i => { const l = m.get(i.filial_id); if (l) l.push(i); else m.set(i.filial_id, [i]); });
+  return [...m.entries()].map(([id, l]) => [id, l.sort(ordem)]);
+}
+
+/** Encerrados que aparecem antes do "Ver todos" em cada filial. */
+const ENC_POR_FILIAL = 3;
+type Periodo = 'tudo' | '30' | '90' | 'ano' | 'datas';
+type FiltrosEnc = { periodo: Periodo; de: string; ate: string; quem: string | null; filial: string | null };
+const FILTROS_VAZIOS: FiltrosEnc = { periodo: 'tudo', de: '', ate: '', quem: null, filial: null };
+const ROTULO_PERIODO: Record<Periodo, string> = { tudo: 'Todo o período', '30': '30 dias', '90': '90 dias', ano: 'Este ano', datas: 'Escolher datas' };
+/** "15032026" → "15/03/2026" enquanto digita. */
+const mascaraData = (v: string) => { const d = v.replace(/\D/g, '').slice(0, 8); return [d.slice(0, 2), d.slice(2, 4), d.slice(4)].filter(Boolean).join('/'); };
+/** "15/03/2026" → "2026-03-15" (nulo se incompleta ou inválida). */
+const isoDeBR = (v: string) => {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(v);
+  if (!m) return null;
+  const iso = `${m[3]}-${m[2]}-${m[1]}`;
+  const d = new Date(`${iso}T12:00:00`);
+  return Number.isNaN(d.getTime()) || d.getDate() !== Number(m[1]) ? null : iso;
+};
+const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** Intervalo [de, até] (aaaa-mm-dd, inclusivo) do período escolhido; vazio = sem limite. */
+function intervaloPeriodo(f: FiltrosEnc): [string, string] {
+  const hoje = new Date();
+  if (f.periodo === '30' || f.periodo === '90') { const d = new Date(hoje); d.setDate(d.getDate() - Number(f.periodo)); return [isoLocal(d), '']; }
+  if (f.periodo === 'ano') return [`${hoje.getFullYear()}-01-01`, ''];
+  if (f.periodo === 'datas') return [isoDeBR(f.de) ?? '', isoDeBR(f.ate) ?? ''];
+  return ['', ''];
+}
+/** Data de abertura do inventário (aaaa-mm-dd, no fuso do aparelho); os antigos sem registro usam o encerramento. */
+const diaAbertura = (i: Inventario) => { const v = i.criado_em ?? i.encerrado_em; return v ? isoLocal(new Date(v)) : ''; };
+function filtrarEncerrados(lista: Inventario[], f: FiltrosEnc) {
+  const [de, ate] = intervaloPeriodo(f);
+  return lista.filter(i => {
+    if (f.filial && i.filial_id !== f.filial) return false;
+    if (f.quem && (i.criado_por_nome?.trim() ?? '') !== f.quem) return false;
+    const dia = diaAbertura(i);
+    return (!de || dia >= de) && (!ate || dia <= ate);
+  });
+}
+
+function CabecaFilial({ nome, detalhe }: { nome: string; detalhe: string }) {
+  const c = useCores();
+  return (
+    <View style={[k.linha, { paddingHorizontal: 2 }]}>
+      <StorefrontIcon size={18} color={c.text} weight="bold" />
+      <Text style={[k.b, { color: c.text, fontSize: 16, flexShrink: 1 }]} numberOfLines={1}>{nome}</Text>
+      <Text style={[k.cap, { color: c.textMuted, flex: 1, textAlign: 'right' }]} numberOfLines={1}>{detalhe}</Text>
+    </View>
+  );
+}
+
+/** Fileira de opções de filtro (rola para o lado). */
+function Fichas<T extends string>({ opcoes, valor, onChange, rotulo }: { opcoes: T[]; valor: T; onChange: (v: T) => void; rotulo: (v: T) => string }) {
+  const c = useCores();
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }} keyboardShouldPersistTaps="handled">
+      {opcoes.map(o => {
+        const on = o === valor;
+        return (
+          <Pressable key={o} accessibilityRole="radio" accessibilityState={{ selected: on }} onPress={() => onChange(o)}
+            style={({ pressed }) => [k.filtro, { borderColor: on ? P.sel : c.borderStrong, backgroundColor: on ? P.sel : c.surface }, pressed && !on && { opacity: 0.75 }]}>
+            <Text style={[k.b, { color: on ? P.selTxt : c.text, fontSize: 14 }]} numberOfLines={1}>{rotulo(o)}</Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
+const TODOS = '__todos__';
+function FiltrosEncerrados({ valor: f, onChange, pessoas, filiais, nomeFilial: nome }: {
+  valor: FiltrosEnc; onChange: (f: FiltrosEnc) => void; pessoas: string[]; filiais: string[]; nomeFilial: (id: string) => string;
+}) {
+  const c = useCores();
+  const mudar = (m: Partial<FiltrosEnc>) => onChange({ ...f, ...m });
+  const ativo = f.periodo !== 'tudo' || !!f.quem || !!f.filial;
+  const dataRuim = (v: string) => v.length === 10 && !isoDeBR(v);
+  return (
+    <Cartao style={{ gap: 10 }}>
+      <View style={k.linha}>
+        <Text style={[k.b, { color: c.text, fontSize: 15, flex: 1 }]}>Filtros</Text>
+        {ativo ? <Pressable accessibilityRole="button" hitSlop={8} onPress={() => onChange(FILTROS_VAZIOS)}><Text style={[k.b, { color: c.accentText, fontSize: 13.5 }]}>Limpar filtros</Text></Pressable> : null}
+      </View>
+      <Rotulo>Data de abertura</Rotulo>
+      <Fichas opcoes={['tudo', '30', '90', 'ano', 'datas'] as Periodo[]} valor={f.periodo} onChange={p => mudar({ periodo: p })} rotulo={p => ROTULO_PERIODO[p]} />
+      {f.periodo === 'datas' ? (
+        <View style={k.linha}>
+          <Field style={{ flex: 1 }} label="De" value={f.de} onChangeText={v => mudar({ de: mascaraData(v) })} placeholder="dd/mm/aaaa" keyboardType="number-pad" maxLength={10}
+            helper={dataRuim(f.de) ? 'Data inválida' : undefined} />
+          <Field style={{ flex: 1 }} label="Até" value={f.ate} onChangeText={v => mudar({ ate: mascaraData(v) })} placeholder="dd/mm/aaaa" keyboardType="number-pad" maxLength={10}
+            helper={dataRuim(f.ate) ? 'Data inválida' : undefined} />
+        </View>
+      ) : null}
+      {pessoas.length ? <>
+        <Rotulo>Aberto por</Rotulo>
+        <Fichas opcoes={[TODOS, ...pessoas]} valor={f.quem ?? TODOS} onChange={q => mudar({ quem: q === TODOS ? null : q })} rotulo={q => (q === TODOS ? 'Todos' : q)} />
+      </> : null}
+      {filiais.length > 1 ? <>
+        <Rotulo>Filial</Rotulo>
+        <Fichas opcoes={[TODOS, ...filiais]} valor={f.filial ?? TODOS} onChange={x => mudar({ filial: x === TODOS ? null : x })} rotulo={x => (x === TODOS ? 'Todas' : nome(x))} />
+      </> : null}
+    </Cartao>
   );
 }
 
@@ -327,7 +502,7 @@ function excluirInventario(inv: Inventario, contagens: Contagem[]) {
 const mesmaOrigem = (a: Inventario, b: Inventario) => (a.origem ?? 'auditoria') === (b.origem ?? 'auditoria');
 const reabrirInventario = (inv: Inventario) => inventariosCol.put({ ...inv, status: 'aberto', encerrado_em: null });
 
-function CartaoInventario({ inv, dados, onPress }: { inv: Inventario; dados: Dados; onPress: () => void }) {
+function CartaoInventario({ inv, dados, onPress, agrupado = false }: { inv: Inventario; dados: Dados; onPress: () => void; agrupado?: boolean }) {
   const c = useCores();
   const { filialConta } = useAuth();
   const col = useColetas(inv.id);
@@ -340,13 +515,14 @@ function CartaoInventario({ inv, dados, onPress }: { inv: Inventario; dados: Dad
   return (
     <Cartao onPress={onPress}>
       <View style={k.linha}>
-        <Text style={[k.cTit, { color: c.text, flex: 1 }]} numberOfLines={1}>{nomeFilial(dados, inv.filial_id)}</Text>
+        {/* Na lista agrupada a filial já está no cabeçalho do grupo: o título é o inventário. */}
+        <Text style={[k.cTit, { color: c.text, flex: 1 }]} numberOfLines={1}>{agrupado ? inv.nome?.trim() || `Inventário ${inv.codigo}` : nomeFilial(dados, inv.filial_id)}</Text>
         {enc ? <Pilula texto="Encerrado" tom="neutro" />
           : inv.status === 'carregando' ? <Pilula texto="Carregando" tom="neutro" />
           : <Pilula texto={conts.some(x => x.rodadas.includes('andamento') && !x.pausada) ? 'Em andamento' : 'Aberto'} tom="alerta" icone={HourglassIcon} />}
       </View>
       <View style={k.linha}>
-        <Text style={[k.mono, { color: c.textMuted, flex: 1 }]} numberOfLines={1}>{inv.codigo}{inv.nome?.trim() ? <Text style={[k.b, { color: c.text }]}>{`  ${inv.nome.trim()}`}</Text> : null}</Text>
+        <Text style={[k.mono, { color: c.textMuted, flex: 1 }]} numberOfLines={1}>{inv.codigo}{!agrupado && inv.nome?.trim() ? <Text style={[k.b, { color: c.text }]}>{`  ${inv.nome.trim()}`}</Text> : null}</Text>
         {inv.origem === 'filial' && !filialConta ? <Pilula texto="Aberto pela filial" tom="neutro" icone={StorefrontIcon} /> : null}
       </View>
       {inv.criado_por_nome ? <Text style={[k.cap, { color: c.textMuted }]} numberOfLines={1}>Aberto por <Text style={[k.b, { color: c.text }]}>{inv.criado_por_nome}</Text>{inv.criado_em ? ` · ${dataHora(inv.criado_em)}` : ''}</Text> : null}
@@ -2410,6 +2586,9 @@ function BarraPartes({ partes, altura, trilho }: { partes: [number, string][]; a
 const k = StyleSheet.create({
   filtro: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 38, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1.5 },
   filtroPonto: { width: 8, height: 8, borderRadius: 4 },
+  grupo: { gap: space.sm },
+  filialLinha: { paddingVertical: 12 },
+  verMais: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 42, borderRadius: 12, borderWidth: 1 },
   modoSL: { paddingHorizontal: space.lg, paddingVertical: space.sm, borderBottomWidth: 1, width: '100%', maxWidth: pageMaxWidth(720), alignSelf: 'center' },
   linhaLista: { flexDirection: 'column', alignItems: 'stretch', gap: 10, paddingTop: 34, overflow: 'hidden' },
   detalheLista: { borderTopWidth: 1, paddingTop: 10, gap: 10 },

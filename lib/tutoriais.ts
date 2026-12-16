@@ -43,7 +43,7 @@ export const TUTORIAIS: TutorialApp[] = [
     modulo: 'coleta',
     passos: [
       { titulo: 'Contagens de estoque', texto: 'Aqui ficam os inventários de cada filial: os saldos do sistema, até 3 contagens e o relatório das diferenças.', antes: irContagens, espera: 500 },
-      { alvo: 'contagens-abas', titulo: 'Em aberto e encerrados', texto: 'Em aberto: as filiais com inventário em andamento. Encerrados: os finalizados, com o relatório e a opção de reabrir.' },
+      { alvo: 'contagens-abas', titulo: 'Em aberto e encerrados', texto: 'Em aberto: as filiais com inventário em andamento vêm primeiro, cada uma com os seus inventários; depois, as filiais sem inventário aberto. Encerrados: agrupados por filial, com filtros de data de abertura, quem abriu e filial.' },
       { alvo: 'contagens-leitor', opcional: true, titulo: 'Como a filial conta', texto: 'Com leitor de código (coletor) ou pelo celular: lista dos itens, câmera ou digitando o código.' },
       { alvo: 'contagens-bases', opcional: true, titulo: 'Base de códigos de barra', texto: 'Importe uma vez a relação de códigos da rede: ela vale para todas as filiais e liga cada código ao item.' },
       { alvo: 'contagens-abrir', titulo: 'Abrir inventário', texto: 'Escolha a filial e o tipo: o inventário abre sem arquivo. Ao abrir a primeira contagem, carregue os saldos (PDF ou API do ERP) e escolha as categorias.' },
