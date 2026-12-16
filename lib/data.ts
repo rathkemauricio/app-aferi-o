@@ -9,6 +9,8 @@ export type Filial = SyncRow & {
   email?: string | null;
   /** Contagens desta filial: com leitor de código (coletor) ou celular sem leitor (câmera, digitação ou lista). Padrão: com leitor. */
   contagem_leitor?: boolean;
+  /** Controle de acesso da filial: nível por módulo e funcionalidades ligadas (lib/funcoes.ts; só o administrador grava). */
+  funcoes?: Record<string, boolean | string> | null;
 };
 /**
  * Centro de distribuição: classificação no campo da bandeira (pedido do usuário, 23/11/2026). CD não tem croqui,

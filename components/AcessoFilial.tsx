@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useAuth } from '../lib/auth';
 import { type Filial, filiaisCol } from '../lib/data';
+import { FUNCOES, type FuncoesFilial, funcaoLigada, MODULOS_COM_NIVEL, type Nivel, nivelDe, ROTULO_NIVEL } from '../lib/funcoes';
 import { supabase } from '../lib/supabase';
 import { MODULES } from '../modules/registry';
 import { CheckIcon, EnvelopeSimpleIcon, LockSimpleIcon, PlusIcon } from '../ui/icons';
@@ -60,6 +61,54 @@ export function ModulosFilialChips({ sel, onChange }: { sel: string[]; onChange:
       })}
     </View>
   );
+}
+
+/**
+ * Controle de acesso da filial (só o administrador): nível de cada módulo (lança e consulta, ou só consulta) e as
+ * funcionalidades de dentro dos módulos. Vale para todas as contas da filial; reabrir contagens é sempre só do
+ * administrador.
+ */
+export function ControleAcessoFilial({ filial }: { filial: Filial }) {
+  const { colors } = useContext(ThemeContext);
+  const t = useMemo(() => createTypography(colors), [colors]);
+  const mods = useModulosDaFilial();
+  const funcoes = (filial.funcoes ?? {}) as FuncoesFilial;
+  const gravar = (mud: FuncoesFilial) => filiaisCol.put({ ...filial, funcoes: { ...funcoes, ...mud } });
+  const comNivel = mods.filter(m => (MODULOS_COM_NIVEL as readonly string[]).includes(m.id));
+  return <>
+    <SectionHeader title="Controle de acesso da filial" />
+    <Card>
+      <Text style={t.caption}>Vale para todas as contas desta filial. Em "Só consulta" a filial vê os dados do módulo, mas não lança. Reabrir contagens é sempre só do administrador: a filial lança como está, em qualquer método.</Text>
+      {comNivel.map(m => {
+        const nivel = nivelDe(funcoes, m.id);
+        const fs = FUNCOES.filter(f => f.modulo === m.id);
+        return (
+          <View key={m.id} style={{ gap: space.sm, paddingTop: space.sm, borderTopWidth: 1, borderTopColor: colors.border }}>
+            <Text style={t.bodyStrong}>{m.name}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+              {(Object.keys(ROTULO_NIVEL) as Nivel[]).map(n => <Chip key={n} radio on={nivel === n} rotulo={ROTULO_NIVEL[n]} onPress={() => gravar({ [`nivel.${m.id}`]: n })} />)}
+            </View>
+            {fs.length && nivel === 'lancar' ? <>
+              <Text style={t.label}>Funcionalidades</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+                {fs.map(f => {
+                  const on = funcaoLigada(funcoes, f.id);
+                  return <Chip key={f.id} on={on} rotulo={f.rotulo} onPress={() => {
+                    if (on && (f.id === 'coleta.normal' || f.id === 'coleta.unico') && !funcaoLigada(funcoes, f.id === 'coleta.normal' ? 'coleta.unico' : 'coleta.normal')) {
+                      notify('Deixe um método ligado', 'A filial precisa de ao menos um método de coleta (normal ou único).'); return;
+                    }
+                    gravar({ [f.id]: !on });
+                  }} />;
+                })}
+              </View>
+              <Text style={t.caption}>{fs.map(f => `${f.rotulo}: ${f.ajuda}`).join(' ')}</Text>
+            </> : null}
+          </View>
+        );
+      })}
+      {!comNivel.length ? <Text style={t.body}>Nenhum módulo de lançamento no plano.</Text> : null}
+    </Card>
+  </>;
 }
 
 export const TEXTO_REGRAS_FILIAL = 'Cada conta vê só os dados desta filial nos módulos marcados e lança (contagens, medições, aferições…). Os cadastros (tanques, tabelas, bombas e bicos, croqui) ficam com a auditoria. As contas da mesma filial veem o que as outras fazem; as contagens da auditoria não aparecem para a filial.';

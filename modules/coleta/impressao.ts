@@ -1,6 +1,6 @@
 import { dataBR, esc } from '../../lib/util';
 import { graficoCategoriasHtml, graficoSituacaoHtml } from './email';
-import { type Coleta, comSobraCaixa, type Consolidado, type Contagem, fmtDuracao, fmtQ, inicioContagem, type Inventario, percentualGeral, porCategoria, type Produto, relatorio, rotuloInv, tempoPausado, textoReaberturas, valorSobraCaixa, periodoLeituras } from './model';
+import { type Coleta, comSobraCaixa, type Consolidado, type Contagem, fmtDuracao, fmtQ, inicioContagem, type Inventario, percentualGeral, porCategoria, type Produto, relatorio, rotuloInv, tempoPausado, textoReaberturas, valorSobraCaixa, periodoLeituras, rotuloContagem } from './model';
 
 // Impressão (PDF) do inventário e das contagens — o mesmo documento no painel web e no app.
 // Letras maiores que as do relatório antigo (os itens saíam pequenos demais) e o detalhamento das faltas e
@@ -155,9 +155,9 @@ function blocoSobraCaixa(inv: Inventario, t: Consolidado) {
 }
 
 /** Título impresso no topo do PDF do inventário (e nome do arquivo): completo ou só das divergências. */
-export function tituloDoInventario(inv: Inventario, soDela?: Pick<Contagem, 'nome' | 'cega'>, soDivergencias = false) {
+export function tituloDoInventario(inv: Inventario, soDela?: Pick<Contagem, 'nome' | 'cega'> & Partial<Pick<Contagem, 'rodadas'>>, soDivergencias = false) {
   if (soDivergencias) return `Itens divergentes · ${soDela ? soDela.nome : 'inventário'} · ${rotuloInv(inv)}`;
-  return `${soDela ? `Relatório da contagem ${soDela.nome}${soDela.cega ? ' (contagem cega)' : ''}` : 'Relatório do inventário'} · ${rotuloInv(inv)}`;
+  return `${soDela ? `Relatório da contagem ${rotuloContagem({ rodadas: [], ...soDela })}` : 'Relatório do inventário'} · ${rotuloInv(inv)}`;
 }
 
 const dataHora = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
@@ -204,7 +204,7 @@ export function htmlDoInventario(o: {
     contagens: rel.porContagem.map(p => {
       const n = p.contagem.pausas?.length ?? 0;
       const lt = periodoLeituras(o.coletas, p.contagem.id);
-      return { ...p, nome: `${p.contagem.nome}${p.contagem.cega ? ' (contagem cega)' : ''}`, inicio: dataHora(inicioContagem(inv)), primeira: lt.primeira ? dataHora(lt.primeira) : '—', ultima: lt.ultima ? dataHora(lt.ultima) : '—', pausado: n ? `${fmtDuracao(tempoPausado(p.contagem, fim))}${n > 1 ? ` (${n} pausas)` : ''}` : 'sem pausas', reaberturas: textoReaberturas(p.contagem) };
+      return { ...p, nome: rotuloContagem(p.contagem), inicio: dataHora(inicioContagem(inv)), primeira: lt.primeira ? dataHora(lt.primeira) : '—', ultima: lt.ultima ? dataHora(lt.ultima) : '—', pausado: n ? `${fmtDuracao(tempoPausado(p.contagem, fim))}${n > 1 ? ` (${n} pausas)` : ''}` : 'sem pausas', reaberturas: textoReaberturas(p.contagem) };
     }),
     divergentes,
     caixa: soDela ? undefined : blocoSobraCaixa(inv, t),

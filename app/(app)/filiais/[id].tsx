@@ -10,7 +10,7 @@ import { ArrowLeftIcon, CheckIcon, DropIcon, GasPumpIcon, PencilSimpleIcon, Stor
 import { Button, Card, confirmAction, EmptyState, IconButton, notify, SectionHeader, StatusPill } from '../../../ui/kit';
 import { createTypography, pageMaxWidth, space, ThemeContext } from '../../../ui/theme';
 import { BotaoVoltar } from '../../../ui/voltar';
-import { AcessoFilial } from '../../../components/AcessoFilial';
+import { AcessoFilial, ControleAcessoFilial } from '../../../components/AcessoFilial';
 import { FilialFields, type FilialForm, validarFilial } from '../../../components/FilialForm';
 
 type Pump = { id: string; number: string; nozzles: { id: string; number: string; fuel: string }[] };
@@ -97,6 +97,7 @@ export default function FilialScreen() {
           </>}
 
           {isAdmin ? <AcessoFilial filial={filial} /> : null}
+          {isAdmin ? <ControleAcessoFilial filial={filial} /> : null}
 
           {isAdmin && <Button title="Excluir filial" icon={TrashIcon} variant="danger" size="sm" onPress={excluir} />}
         </>}

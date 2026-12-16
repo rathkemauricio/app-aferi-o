@@ -14,6 +14,21 @@ export type Classe = 'pista' | 'conveniencia';
 export type ClasseContagem = 'completa' | 'pista' | 'conveniencia' | 'mista';
 export type StatusRodada = 'aguardando' | 'andamento' | 'finalizada';
 export type Rodada = 1 | 2 | 3;
+/**
+ * Método de coleta (pedido do usuário, 16/12/2026): normal = até 3 contagens (a 2ª e a 3ª recontam o que divergiu);
+ * único = uma contagem só, que já é o resultado. O número de rodadas da contagem (`rodadas.length`) define o método.
+ */
+export type Metodo = 'normal' | 'unico';
+export const ROTULO_METODO: Record<Metodo, string> = { normal: 'Normal (3 contagens)', unico: 'Único (1 contagem)' };
+export const metodoDe = (c: Pick<Contagem, 'rodadas'>): Metodo => (c.rodadas.length === 1 ? 'unico' : 'normal');
+/** Quantas rodadas a contagem tem (1 no método único, 3 no normal). */
+export const nRodadas = (c: Pick<Contagem, 'rodadas'>) => Math.max(1, Math.min(3, c.rodadas.length || 3));
+export const rodadasIniciais = (m: Metodo): StatusRodada[] => (m === 'unico' ? ['andamento'] : ['andamento', 'aguardando', 'aguardando']);
+/** Nome da rodada na tela: "Contagem 2" (normal) ou "Contagem única". */
+export const nomeRodada = (c: Pick<Contagem, 'rodadas'>, r: Rodada) => (metodoDe(c) === 'unico' ? 'Contagem única' : `Contagem ${r}`);
+/** Nome da contagem com o método e a contagem cega (relatórios e PDFs). */
+export const rotuloContagem = (c: Pick<Contagem, 'nome' | 'cega' | 'rodadas'>) =>
+  `${c.nome}${metodoDe(c) === 'unico' ? ' (método único)' : ''}${c.cega ? ' (contagem cega)' : ''}`;
 
 /** custo e venda: valores unitários dos PDFs de custo e de preço de venda (null quando não vieram). */
 export type Produto = { codigo: string; eans: string[]; nome: string; categoria: string; classe: Classe; saldo: number; custo: number | null; venda: number | null };
@@ -44,6 +59,11 @@ export type Inventario = SyncRow & {
   criado_em?: string | null;
   /** Sobras de caixa autorizadas: o valor é abatido das faltas só no resultado final a preço de VENDA (o custo não muda). */
   sobra_caixa?: SobraCaixa | null;
+  /**
+   * Aberto junto com uma contagem (botão "Abrir contagem"): cada contagem traz o próprio PDF de saldos. Encerra sozinho
+   * quando a contagem termina (a filial lança como está; reabrir é só com o administrador).
+   */
+  avulso?: boolean;
 };
 /** Sobras de caixa autorizadas pelo(a) responsável, com o valor e quem lançou no app. */
 export type SobraCaixa = { autorizado_por: string; valor: number; lancado_por?: string | null; em?: string | null };
@@ -284,8 +304,8 @@ export function situacaoNaRodada(p: Produto, r: Rodada, q: Qtds): 'correto' | 'p
   return v === p.saldo ? 'correto' : 'divergente';
 }
 
-/** Resumo ao finalizar a rodada: quantos fecham e quantos seguem. */
-export function resumoRodada(r: Rodada, itens: Produto[], q: Map<string, Qtds>) {
+/** Resumo ao finalizar a rodada: quantos fecham e quantos seguem (`n` = rodadas da contagem). */
+export function resumoRodada(r: Rodada, itens: Produto[], q: Map<string, Qtds>, n = 3) {
   const daRodada = itensDaRodada(r, itens, q);
   const res = { total: daRodada.length, corretos: 0, divergentes: 0, negativos: 0, naoColetados: 0, confirmados: 0, seguem: 0 };
   daRodada.forEach(p => {
@@ -297,7 +317,7 @@ export function resumoRodada(r: Rodada, itens: Produto[], q: Map<string, Qtds>) 
     else if (r === 2 && qq[0] !== null && qq[1] === qq[0]) res.confirmados++;
     else res.divergentes++;
   });
-  res.seguem = r === 3 ? 0 : itensDaRodada((r + 1) as Rodada, itens, q).length;
+  res.seguem = r >= n ? 0 : itensDaRodada((r + 1) as Rodada, itens, q).length;
   return res;
 }
 
@@ -316,23 +336,25 @@ export const rodadaAtual = (c: Contagem): Rodada | null => {
 };
 export const concluida = (c: Contagem) => c.rodadas.every(r => r === 'finalizada');
 
-/** Finaliza a rodada: abre a próxima se tiver itens; senão, encerra a contagem. */
+/** Finaliza a rodada: abre a próxima se tiver itens; senão, encerra a contagem (no método único, a 1ª já encerra). */
 export function finalizarRodada(c: Contagem, r: Rodada, itens: Produto[], q: Map<string, Qtds>): StatusRodada[] {
   const rod = [...c.rodadas];
+  const n = nRodadas(c);
   rod[r - 1] = 'finalizada';
-  if (r < 3 && itensDaRodada((r + 1) as Rodada, itens, q).length) rod[r] = 'andamento';
-  else for (let i = r; i < 3; i++) rod[i] = 'finalizada';
+  if (r < n && itensDaRodada((r + 1) as Rodada, itens, q).length) rod[r] = 'andamento';
+  else for (let i = r; i < n; i++) rod[i] = 'finalizada';
   return rod;
 }
 /** Última rodada que teve itens (a que volta a receber leituras quando a contagem concluída é reaberta). */
-export function ultimaRodadaComItens(itens: Produto[], q: Map<string, Qtds>): Rodada {
-  let alvo = 3;
+export function ultimaRodadaComItens(itens: Produto[], q: Map<string, Qtds>, n = 3): Rodada {
+  let alvo = n;
   while (alvo > 1 && !itensDaRodada(alvo as Rodada, itens, q).length) alvo--;
   return alvo as Rodada;
 }
 /**
  * A rodada pode ser reaberta: está finalizada e teve itens (a que fechou vazia não tem o que recontar). A contagem cega
- * concluída não reabre: quem contou já viu os saldos.
+ * concluída não reabre: quem contou já viu os saldos. Desde 16/12/2026 só o administrador reabre (a tela confere e o
+ * banco desfaz a reabertura feita por outra conta).
  */
 export const podeReabrirRodada = (c: Contagem, r: Rodada, itens: Produto[], q: Map<string, Qtds>) =>
   c.rodadas[r - 1] === 'finalizada' && !(c.cega && concluida(c)) && itensDaRodada(r, itens, q).length > 0;

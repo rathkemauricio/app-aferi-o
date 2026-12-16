@@ -1,7 +1,7 @@
 import { Platform, Share } from 'react-native';
 import { dataBR, esc } from '../../lib/util';
 import { registrarEvento } from '../../lib/rastro';
-import { comSobraCaixa, type Consolidado, fmtQ, type Inventario, type LinhaRelatorio, porCategoria, type relatorio, valorSobraCaixa } from './model';
+import { comSobraCaixa, type Consolidado, fmtQ, type Inventario, type LinhaRelatorio, porCategoria, type relatorio, valorSobraCaixa, rotuloContagem } from './model';
 
 // Relatório de final de contagem para colar no e-mail. O HTML usa só tabelas e estilos na linha (sem <style>, SVG
 // nem imagens): é o que Gmail, Outlook e o Mail do celular mantêm ao colar. Os gráficos são barras feitas de
@@ -105,7 +105,7 @@ export function relatorioEmail(o: EntradaEmail) {
   </tr></table>`;
 
   const porContagem = rel.porContagem.length > (o.soDela ? 0 : 1) || o.soDela ? tabela(`<tr>${th('Contagem')}${th('Itens', true)}${th('Contado', true)}${th('Corretos', true)}${th('Diverg.', true)}${th('Não enc.', true)}</tr>`
-    + rel.porContagem.map(p => `<tr>${td(esc(p.contagem.nome))}${td(p.itens.toLocaleString('pt-BR'), true)}${td(`<b>${fmtQ(Math.round(p.pct * 1000) / 10)}%</b>`, true)}${td(p.corretos.toLocaleString('pt-BR'), true)}${td(p.divergentes.toLocaleString('pt-BR'), true)}${td(p.naoEncontrados.toLocaleString('pt-BR'), true)}</tr>`).join('')) : '';
+    + rel.porContagem.map(p => `<tr>${td(esc(rotuloContagem(p.contagem)))}${td(p.itens.toLocaleString('pt-BR'), true)}${td(`<b>${fmtQ(Math.round(p.pct * 1000) / 10)}%</b>`, true)}${td(p.corretos.toLocaleString('pt-BR'), true)}${td(p.divergentes.toLocaleString('pt-BR'), true)}${td(p.naoEncontrados.toLocaleString('pt-BR'), true)}</tr>`).join('')) : '';
 
   const difs = top.length ? tabela(`<tr>${th('Código')}${th('Produto')}${th('Sistema', true)}${th('Contado', true)}${th('Dif.', true)}${rel.temCusto ? th('R$ custo', true) : ''}</tr>`
     + top.map(l => `<tr>${td(esc(l.produto.codigo), false, `color:${SUAVE}`)}${td(esc(l.produto.nome))}${td(fmtQ(l.produto.saldo), true)}${td(fmtQ(l.qtd), true)}${td(`<b>${sinal(l.diferenca)}</b>`, true, `color:${l.diferenca < 0 ? COR_SITUACAO.faltas : COR_SITUACAO.sobras}`)}${rel.temCusto ? td(l.difCusto === null ? '—' : brl(l.difCusto), true) : ''}</tr>`).join('')) : '';

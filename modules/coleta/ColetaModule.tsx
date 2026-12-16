@@ -22,7 +22,9 @@ import {
   bateBusca, categoriasDe, categoriasDoArquivo, podeSobra, rotuloSemSaldo, normalizar, progressoPorCategoria, type ClasseContagem, type Contagem, concluida, detalheContagem, type LinhaDetalhe, porCategoria, escopo, finalizarRodada, fmtQ, type Inventario, itensDaRodada, motivo, type Produto,
   percentualContagem, percentualGeral, proximoCodigo, quantidades, rotuloInv, podeReabrirRodada, reabrirRodada, relatorio, resultadoCsv, resumoRodada, type Rodada, ROTULO_CLASSE, ROTULO_RODADA,
   rodadaAtual, situacaoNaRodada, type StatusRodada, textoReaberturas, uid, ultimaRodadaComItens, alternarPausa, fmtDuracao, inicioContagem, pausaAberta, tempoPausado, type ResumoInventario, resumoDoInventario, comSobraCaixa, valorSobraCaixa, textoLeituras,
+  type Metodo, metodoDe, nRodadas, nomeRodada, rodadasIniciais, ROTULO_METODO, rotuloContagem,
 } from './model';
+import { usePermissoes } from '../../lib/funcoes';
 import type { Coleta as LeituraColeta } from './model';
 import {
   apagarCopiaLocal, associarEan, basesCol, escolherClasse, useClassesEscolhidas, carregarErp, limparCopiasAntigas, salvarNoServidor, coletasDe, contagensCol, enviarResultadoErp, escolherArquivoErp, gravarBarras, idDispositivo, indiceLeitura, itensDoCodigo, inventariosCol, registrarLeitura, statusErp, useColeta, useColetas, useProdutos,
@@ -51,7 +53,7 @@ function aplicarPaleta(c: ThemeColors, escuro: boolean) {
 }
 
 type Tela =
-  | { n: 'lista' } | { n: 'abrir' } | { n: 'editarInv'; id: string } | { n: 'bases'; filial?: string } | { n: 'inventario'; id: string } | { n: 'nova'; inv: string; editar?: string }
+  | { n: 'lista' } | { n: 'abrir'; contagem?: boolean } | { n: 'editarInv'; id: string } | { n: 'bases'; filial?: string } | { n: 'inventario'; id: string } | { n: 'nova'; inv: string; editar?: string }
   | { n: 'contagem'; id: string; aba: 'itens' | 'coleta' | 'detalhe'; rodada?: Rodada } | { n: 'finalizar'; id: string; rodada: Rodada } | { n: 'relatorio'; inv: string; divergentes?: boolean; contagem?: string };
 const TELA_KEY = 'nevoeiro.coleta.tela.v1';
 
@@ -81,6 +83,7 @@ export default function ColetaModule() {
     setPilha([{ n: 'lista' }, { n: 'inventario', id: ct.inventario_id }, { n: 'contagem', id: ct.id, aba: 'itens' }]);
   }, [abrir, abriu, pronto, dados.loaded, dados.contagens]);
   const { colors, mode } = useContext(ThemeContext);
+  const { filialConta } = useAuth();
   aplicarPaleta(colors, mode === 'dark');
   // Apaga do aparelho as cópias dos arquivos de inventários que não estão mais abertos.
   useEffect(() => {
@@ -92,10 +95,11 @@ export default function ColetaModule() {
   const cont = (id: string) => dados.contagens.find(c => c.id === id);
 
   switch (tela.n) {
-    case 'abrir': return <AbrirInventario dados={dados} nav={nav} />;
+    case 'abrir': return <AbrirInventario dados={dados} nav={nav} contagem={!!tela.contagem || !!filialConta} />;
     case 'editarInv': { const i = inv(tela.id); return i ? <EditarInventario inv={i} dados={dados} nav={nav} /> : <Sumiu nav={nav} />; }
     case 'bases': return <BasesBarras dados={dados} nav={nav} destaque={tela.filial} />;
-    case 'inventario': { const i = inv(tela.id); return i ? <InventarioTela inv={i} dados={dados} nav={nav} /> : <Sumiu nav={nav} />; }
+    // A filial não abre inventário (só contagens): telas antigas guardadas no aparelho voltam à lista.
+    case 'inventario': { if (filialConta) return <ListaInventarios dados={dados} nav={nav} />; const i = inv(tela.id); return i ? <InventarioTela inv={i} dados={dados} nav={nav} /> : <Sumiu nav={nav} />; }
     case 'nova': { const i = inv(tela.inv), ed = tela.editar ? cont(tela.editar) : undefined; return i && (!tela.editar || ed) ? <NovaContagem key={tela.editar ?? 'nova'} inv={i} dados={dados} nav={nav} editar={ed} /> : <Sumiu nav={nav} />; }
     case 'contagem': { const c = cont(tela.id), i = c && inv(c.inventario_id); return c && i ? <ContagemTela key={c.id} c={c} inv={i} dados={dados} tela={tela} nav={nav} /> : <Sumiu nav={nav} />; }
     case 'finalizar': { const c = cont(tela.id), i = c && inv(c.inventario_id); return c && i ? <FinalizarRodada c={c} inv={i} r={tela.rodada} dados={dados} nav={nav} /> : <Sumiu nav={nav} />; }
@@ -236,10 +240,27 @@ function Sumiu({ nav }: { nav: Nav }) {
 /* =====================================================================
    Inventários
    ===================================================================== */
+/** Visão escolhida pela auditoria na tela inicial do módulo (fica enquanto o app está aberto). */
+let visaoGuardada: 'contagens' | 'inventarios' = 'inventarios';
+/**
+ * Tela inicial do módulo. A filial não abre inventário: vê só as contagens, por data e com filtros (pedido do usuário,
+ * 16/12/2026). A auditoria alterna entre Contagens (por filial e data) e Inventários (por filial, agrupados por data).
+ */
 function ListaInventarios({ dados, nav }: { dados: Dados; nav: Nav }) {
+  const { filialConta } = useAuth();
+  const [visao, setVisao] = useState(visaoGuardada);
+  if (filialConta) return <ListaContagens dados={dados} nav={nav} />;
+  const seletor = (
+    <Segmentos opcoes={[{ id: 'contagens' as const, titulo: 'Contagens', sub: 'por filial e data' }, { id: 'inventarios' as const, titulo: 'Inventários', sub: 'por filial e data' }]}
+      valor={visao} onChange={v => { visaoGuardada = v; setVisao(v); }} />
+  );
+  return visao === 'contagens' ? <ListaContagens dados={dados} nav={nav} seletor={seletor} /> : <ListaDeInventarios dados={dados} nav={nav} seletor={seletor} />;
+}
+
+function ListaDeInventarios({ dados, nav, seletor }: { dados: Dados; nav: Nav; seletor?: ReactNode }) {
   const c = useCores();
   const usuario = useUsuarioLogado();
-  const { filialConta } = useAuth();
+  const { filialConta, isAdmin } = useAuth();
   const [petros, setPetros] = useState<boolean | null>(null);
   const [aba, setAba] = useState<'abertos' | 'encerrados'>('abertos');
   useEffect(() => { if (isSupabaseConfigured) void statusErp().then(r => setPetros(r.petros)).catch(() => setPetros(null)); }, []);
@@ -276,7 +297,7 @@ function ListaInventarios({ dados, nav }: { dados: Dados; nav: Nav }) {
   const cartao = (i: Inventario) => {
     const enc = i.status === 'encerrado';
     return (
-      <Deslizavel key={i.id} raio={16} direita={enc ? ARRASTE_REABRIR : ARRASTE_EDITAR} esquerda={ARRASTE_EXCLUIR}
+      <Deslizavel key={i.id} raio={16} direita={enc ? (isAdmin ? ARRASTE_REABRIR : SEM_REABRIR) : ARRASTE_EDITAR} esquerda={ARRASTE_EXCLUIR}
         onDireita={() => (enc ? reabrirSeLivre(i) : nav.ir({ n: 'editarInv', id: i.id }))}
         onEsquerda={() => excluirInventario(i, dados.contagens.filter(x => x.inventario_id === i.id))}>
         <CartaoInventario inv={i} dados={dados} agrupado onPress={() => nav.ir(enc ? { n: 'relatorio', inv: i.id } : { n: 'inventario', id: i.id })} />
@@ -288,6 +309,7 @@ function ListaInventarios({ dados, nav }: { dados: Dados; nav: Nav }) {
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <Topo titulo={filialConta ? 'Contagens da filial' : 'Inventários'} sub={sub} onVoltar={nav.voltar} />
       <Corpo rodape={<Alvo id="contagens-abrir"><Botao titulo="Abrir inventário" onPress={() => nav.ir({ n: 'abrir' })} desabilitado={!isSupabaseConfigured} /></Alvo>}>
+        {seletor}
         <Alvo id="contagens-abas"><Segmentos opcoes={[
           { id: 'abertos', titulo: 'Em aberto', sub: plural(abertos.length, 'inventário', 'inventários') },
           { id: 'encerrados', titulo: 'Encerrados', sub: plural(encerrados.length, 'inventário', 'inventários') },
@@ -315,7 +337,7 @@ function ListaInventarios({ dados, nav }: { dados: Dados; nav: Nav }) {
               {gruposAbertos.map(([fid, lista]) => (
                 <CartaoFilial key={fid} nome={nome(fid)} detalhe={plural(lista.length, 'inventário aberto', 'inventários abertos')} andamento={emAndamento(lista)}
                   aberto={gruposAbertos.length === 1 || expandidas.has(`a:${fid}`)} onAlternar={gruposAbertos.length === 1 ? undefined : () => alternar(`a:${fid}`)}>
-                  {lista.map(cartao)}
+                  <PorDia itens={lista} dia={diaAbertura} render={cartao} />
                 </CartaoFilial>
               ))}
             </>}
@@ -347,13 +369,148 @@ function ListaInventarios({ dados, nav }: { dados: Dados; nav: Nav }) {
                 {gruposEnc.map(([fid, lista]) => (
                   <CartaoFilial key={fid} nome={nome(fid)} detalhe={`${plural(lista.length, 'encerrado', 'encerrados')} · último em ${dataBR(lista[0].encerrado_em)}`}
                     aberto={gruposEnc.length === 1 || expandidas.has(`e:${fid}`)} onAlternar={gruposEnc.length === 1 ? undefined : () => alternar(`e:${fid}`)}>
-                    {lista.map(cartao)}
+                    <PorDia itens={lista} dia={diaAbertura} render={cartao} />
                   </CartaoFilial>
                 ))}
               </>}
         </>}
       </Corpo>
     </View>
+  );
+}
+
+/** Contagem na lista (ou contagem aberta que ainda não tem as categorias: `ct` nulo). */
+type ItemContagem = { ct: Contagem | null; inv: Inventario; quando: string; dia: string; feita: boolean };
+/**
+ * Contagens por data, com filtros (data, quem abriu e filial). A filial vê só esta lista: abre contagens, cada uma com o
+ * PDF de saldos da hora. A auditoria vê por filial (toque na filial para abrir as contagens dela, agrupadas por data).
+ */
+function ListaContagens({ dados, nav, seletor }: { dados: Dados; nav: Nav; seletor?: ReactNode }) {
+  const c = useCores();
+  const usuario = useUsuarioLogado();
+  const { filialConta } = useAuth();
+  const perm = usePermissoes();
+  const porFilial = !filialConta;
+  const [aba, setAba] = useState<'andamento' | 'concluidas'>('andamento');
+  const [filtros, setFiltros] = useState<FiltrosEnc>(FILTROS_VAZIOS);
+  const [expandidas, setExpandidas] = useState<Set<string>>(new Set());
+  const alternar = (id: string) => setExpandidas(v => { const n = new Set(v); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const nome = (id: string) => nomeFilial(dados, id);
+  const itens = useMemo(() => {
+    const invs = new Map(dados.inventarios.map(i => [i.id, i]));
+    const l: ItemContagem[] = [];
+    const comContagem = new Set<string>();
+    const item = (ct: Contagem | null, inv: Inventario, quando: string): ItemContagem =>
+      ({ ct, inv, quando, dia: quando ? isoLocal(new Date(quando)) : '', feita: !!ct && (concluida(ct) || inv.status === 'encerrado') });
+    dados.contagens.forEach(ct => {
+      const inv = invs.get(ct.inventario_id);
+      if (!inv) return;
+      comContagem.add(inv.id);
+      l.push(item(ct, inv, ct.criado_em ?? inv.criado_em ?? inicioContagem(inv) ?? ct.updated_at ?? ''));
+    });
+    // Aberta pelo botão "Abrir contagem" mas sem as categorias escolhidas (ou sem os saldos carregados): fica pendente.
+    dados.inventarios.forEach(inv => { if (inv.avulso && inv.status !== 'encerrado' && !comContagem.has(inv.id)) l.push(item(null, inv, inv.criado_em ?? inv.updated_at ?? '')); });
+    return l.sort((a, b) => b.quando.localeCompare(a.quando));
+  }, [dados.contagens, dados.inventarios]);
+  const quem = (x: ItemContagem) => x.ct?.criado_por_nome ?? x.inv.criado_por_nome;
+  const daAba = useMemo(() => itens.filter(x => x.feita === (aba === 'concluidas')), [itens, aba]);
+  const nAndamento = itens.filter(x => !x.feita).length;
+  const pessoas = useMemo(() => [...new Set(daAba.map(x => quem(x)?.trim()).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b, 'pt-BR')), [daAba]);
+  const filiais = useMemo(() => [...new Set(daAba.map(x => x.inv.filial_id))].sort((a, b) => nome(a).localeCompare(nome(b), 'pt-BR', { numeric: true })), [daAba, dados.filiais]); // eslint-disable-line react-hooks/exhaustive-deps
+  const filtrados = useMemo(() => daAba.filter(x => passaFiltros(filtros, x.dia, quem(x), x.inv.filial_id)), [daAba, filtros]);
+  const grupos = useMemo(() => {
+    const m = new Map<string, ItemContagem[]>();
+    filtrados.forEach(x => { const g = m.get(x.inv.filial_id); if (g) g.push(x); else m.set(x.inv.filial_id, [x]); });
+    return [...m.entries()].sort((a, b) => nome(a[0]).localeCompare(nome(b[0]), 'pt-BR', { numeric: true }));
+  }, [filtrados, dados.filiais]); // eslint-disable-line react-hooks/exhaustive-deps
+  const podeAbrir = perm.pode('coleta.abrir') && isSupabaseConfigured;
+  const plural = (n: number, um: string, varios: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`;
+  const cartao = (x: ItemContagem) => <ItemDeContagem key={x.ct?.id ?? x.inv.id} x={x} dados={dados} nav={nav} mostrarFilial={!porFilial} />;
+  return (
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <Topo titulo={filialConta ? 'Contagens da filial' : 'Contagens'} sub={filialConta ? `${filialCurta(dados, filialConta)} · ${usuario}` : `Usuário ${usuario}`} onVoltar={nav.voltar} />
+      <Corpo rodape={podeAbrir ? <Alvo id="contagens-abrir"><Botao titulo="Abrir contagem" icone={PlusIcon} onPress={() => nav.ir({ n: 'abrir', contagem: true })} /></Alvo> : undefined}>
+        {seletor}
+        <Alvo id="contagens-abas"><Segmentos opcoes={[
+          { id: 'andamento', titulo: 'Em andamento', sub: plural(nAndamento, 'contagem', 'contagens') },
+          { id: 'concluidas', titulo: 'Concluídas', sub: plural(itens.length - nAndamento, 'contagem', 'contagens') },
+        ]} valor={aba} onChange={setAba} /></Alvo>
+        {aba === 'andamento' && filialConta ? <Alvo id="contagens-leitor"><LeitorDaFilial /></Alvo> : null}
+        {daAba.length ? <FiltrosEncerrados valor={filtros} onChange={setFiltros} pessoas={pessoas} filiais={porFilial ? filiais : []} nomeFilial={nome} rotuloData="Data da contagem" rotuloQuem="Aberta por" /> : null}
+        {!daAba.length
+          ? <EmptyState icon={BarcodeIcon} title={aba === 'andamento' ? 'Nenhuma contagem em andamento' : 'Nenhuma contagem concluída'}
+              text={aba === 'andamento' ? (podeAbrir ? 'Toque em Abrir contagem: carregue o PDF de saldos da hora, escolha o método e as categorias e comece a contar.' : 'As contagens abertas aparecem aqui.') : 'As contagens finalizadas aparecem aqui, com o resultado. Ficam como foram lançadas: só o administrador reabre.'} />
+          : !filtrados.length
+            ? <EmptyState icon={MagnifyingGlassIcon} title="Nada com esses filtros" text="Mude o período, quem abriu ou a filial." action={{ label: 'Limpar filtros', onPress: () => setFiltros(FILTROS_VAZIOS) }} />
+            : porFilial ? <>
+              <Text style={[k.secao, { color: c.text }]}>{plural(filtrados.length, 'contagem', 'contagens')} · {plural(grupos.length, 'filial', 'filiais')}</Text>
+              <Text style={[k.cap, { color: c.textMuted }]}>Toque na filial para ver as contagens dela, agrupadas por data.</Text>
+              {grupos.map(([fid, lista]) => (
+                <CartaoFilial key={fid} nome={nome(fid)} detalhe={`${plural(lista.length, 'contagem', 'contagens')} · última em ${lista[0].dia ? dataBR(lista[0].quando) : '—'}`}
+                  andamento={lista.some(x => !!x.ct && !x.feita && !x.ct.pausada && x.ct.rodadas.includes('andamento'))}
+                  aberto={grupos.length === 1 || expandidas.has(fid)} onAlternar={grupos.length === 1 ? undefined : () => alternar(fid)}>
+                  <PorDia itens={lista} dia={x => x.dia} render={cartao} />
+                </CartaoFilial>
+              ))}
+            </> : <>
+              <Text style={[k.secao, { color: c.text }]}>{plural(filtrados.length, 'contagem', 'contagens')}</Text>
+              <PorDia itens={filtrados} dia={x => x.dia} render={cartao} />
+            </>}
+        {aba === 'andamento' && filtrados.length ? <Text style={[k.cap, { color: c.textMuted }]}>Arraste uma contagem em andamento: para a direita edita; para a esquerda exclui. Concluída, fica como foi lançada: só o administrador reabre.</Text> : null}
+      </Corpo>
+    </View>
+  );
+}
+
+/** Cartão de uma contagem na lista por data. */
+function ItemDeContagem({ x, dados, nav, mostrarFilial }: { x: ItemContagem; dados: Dados; nav: Nav; mostrarFilial: boolean }) {
+  const c = useCores();
+  const perm = usePermissoes();
+  const { ct, inv, feita } = x;
+  const hora = x.quando ? new Date(x.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+  const saldo = inv.erp_em ? `saldo de ${dataHora(inv.saldo_em ?? inv.erp_em)}` : 'saldos não carregados';
+  if (!ct) {
+    // Contagem aberta sem as categorias (ou com os saldos por carregar): toque para continuar; arraste para descartar.
+    return (
+      <Deslizavel raio={16} direita={{ ...ARRASTE_EDITAR, habilitada: false }} esquerda={ARRASTE_EXCLUIR} onDireita={() => undefined} onEsquerda={() => excluirInventario(inv, [])}>
+        <Cartao onPress={() => nav.ir({ n: 'nova', inv: inv.id })}>
+          <View style={k.linha}>
+            <Text style={[k.cTit, { color: c.text, flex: 1 }]} numberOfLines={1}>{inv.erp_em ? 'Escolha as categorias' : 'Falta carregar os saldos'}</Text>
+            <Pilula texto="Não começou" tom="neutro" />
+          </View>
+          {mostrarFilial ? <Text style={[k.cap, k.b, { color: c.text }]} numberOfLines={1}>{nomeFilial(dados, inv.filial_id)}</Text> : null}
+          <Text style={[k.cap, { color: c.textMuted }]} numberOfLines={1}>{hora ? `${hora} · ` : ''}{inv.codigo} · {saldo}</Text>
+          <Text style={[k.cap, k.b, { color: c.accentText }]}>Toque para continuar · arraste para a esquerda para descartar</Text>
+        </Cartao>
+      </Deslizavel>
+    );
+  }
+  const unico = metodoDe(ct) === 'unico';
+  const cartao = (
+    <Cartao onPress={() => nav.ir({ n: 'contagem', id: ct.id, aba: feita ? 'detalhe' : 'itens' })}>
+      <View style={k.linha}>
+        <Text style={[k.cTit, { color: c.text, flex: 1 }]} numberOfLines={1}>{ct.nome}</Text>
+        {feita ? <Pilula texto="Concluída" tom="ok" icone={CheckIcon} /> : ct.pausada ? <Pilula texto="Pausada" tom="alerta" icone={PauseIcon} /> : <Pilula texto="Em andamento" tom="alerta" icone={HourglassIcon} />}
+      </View>
+      {mostrarFilial ? <Text style={[k.cap, k.b, { color: c.text }]} numberOfLines={1}>{nomeFilial(dados, inv.filial_id)}</Text> : null}
+      <Text style={[k.cTxt, { color: c.textMuted }]} numberOfLines={1}>{hora ? `${hora} · ` : ''}{unico ? 'Método único' : 'Método normal'}{ct.cega ? ' · cega' : ''} · {ct.classe === 'completa' ? 'todas as categorias' : `${ct.categorias.length} categoria${ct.categorias.length === 1 ? '' : 's'}`}</Text>
+      {ct.criado_por_nome ? <Text style={[k.cap, { color: c.textMuted }]} numberOfLines={1}>Aberta por <Text style={[k.b, { color: c.text }]}>{ct.criado_por_nome}</Text></Text> : null}
+      {unico ? null : <View style={[k.linha, { flexWrap: 'wrap' }]}>{ct.rodadas.map((r, i) => <Pilula key={i} texto={`${i + 1}ª ${ROTULO_RODADA[r]}`} tom={tomRodada(r)} />)}</View>}
+      <Text style={[k.mono, { color: c.textMuted }]} numberOfLines={1}>{inv.codigo} · {saldo}</Text>
+    </Cartao>
+  );
+  if (feita || inv.status === 'encerrado') return cartao;
+  // Avulsa (a única do inventário dela): excluir leva o inventário junto.
+  const excluir = () => {
+    const doInv = dados.contagens.filter(y => y.inventario_id === inv.id);
+    if (inv.avulso && doInv.length <= 1) excluirInventario(inv, doInv); else excluirContagem(ct);
+  };
+  return (
+    <Deslizavel raio={16} direita={{ ...ARRASTE_EDITAR, habilitada: perm.pode('coleta.editar') }} esquerda={{ ...ARRASTE_EXCLUIR, habilitada: perm.pode('coleta.excluir') }}
+      onDireita={() => nav.ir({ n: 'nova', inv: inv.id, editar: ct.id })} onEsquerda={excluir}
+      onBloqueada={() => notify('Não liberado', 'O administrador não liberou esta ação para a filial.')}>
+      {cartao}
+    </Deslizavel>
   );
 }
 
@@ -390,13 +547,35 @@ function intervaloPeriodo(f: FiltrosEnc): [string, string] {
 /** Data de abertura do inventário (aaaa-mm-dd, no fuso do aparelho); os antigos sem registro usam o encerramento. */
 const diaAbertura = (i: Inventario) => { const v = i.criado_em ?? i.encerrado_em; return v ? isoLocal(new Date(v)) : ''; };
 function filtrarEncerrados(lista: Inventario[], f: FiltrosEnc) {
+  return lista.filter(i => passaFiltros(f, diaAbertura(i), i.criado_por_nome, i.filial_id));
+}
+/** O registro (dia aaaa-mm-dd, quem abriu, filial) passa nos filtros? */
+function passaFiltros(f: FiltrosEnc, dia: string, quem: string | null | undefined, filial: string) {
   const [de, ate] = intervaloPeriodo(f);
-  return lista.filter(i => {
-    if (f.filial && i.filial_id !== f.filial) return false;
-    if (f.quem && (i.criado_por_nome?.trim() ?? '') !== f.quem) return false;
-    const dia = diaAbertura(i);
-    return (!de || dia >= de) && (!ate || dia <= ate);
-  });
+  if (f.filial && filial !== f.filial) return false;
+  if (f.quem && (quem?.trim() ?? '') !== f.quem) return false;
+  return (!de || dia >= de) && (!ate || dia <= ate);
+}
+const SEMANA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+/** "Hoje · 16/12/2026", "Ontem · 15/12/2026", "Segunda · 14/12/2026" (dia em aaaa-mm-dd). */
+function rotuloDia(dia: string) {
+  if (!dia) return 'Sem data';
+  const d = new Date(`${dia}T12:00:00`);
+  const hoje = isoLocal(new Date()), ontem = isoLocal(new Date(Date.now() - 86400000));
+  const br = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  return `${dia === hoje ? 'Hoje' : dia === ontem ? 'Ontem' : SEMANA[d.getDay()]} · ${br}`;
+}
+/** Lista agrupada por data (a ordem dos itens é mantida; cada dia aparece uma vez, na ordem em que surge). */
+function PorDia<T>({ itens, dia, render }: { itens: T[]; dia: (x: T) => string; render: (x: T) => ReactNode }) {
+  const c = useCores();
+  const grupos: [string, T[]][] = [];
+  itens.forEach(x => { const d = dia(x); const g = grupos.find(y => y[0] === d); if (g) g[1].push(x); else grupos.push([d, [x]]); });
+  return <>{grupos.map(([d, l]) => (
+    <View key={d || 'sem'} style={{ gap: space.sm }}>
+      <Text style={[k.dia, { color: c.textMuted }]}>{rotuloDia(d)} · {l.length}</Text>
+      {l.map(render)}
+    </View>
+  ))}</>;
 }
 
 /** Filial na lista de inventários: fechada mostra só o resumo; ao tocar, abre os inventários dela. Sem onAlternar fica sempre aberta. */
@@ -441,8 +620,8 @@ function Fichas<T extends string>({ opcoes, valor, onChange, rotulo }: { opcoes:
 }
 
 const TODOS = '__todos__';
-function FiltrosEncerrados({ valor: f, onChange, pessoas, filiais, nomeFilial: nome }: {
-  valor: FiltrosEnc; onChange: (f: FiltrosEnc) => void; pessoas: string[]; filiais: string[]; nomeFilial: (id: string) => string;
+function FiltrosEncerrados({ valor: f, onChange, pessoas, filiais, nomeFilial: nome, rotuloData = 'Data de abertura', rotuloQuem = 'Aberto por' }: {
+  valor: FiltrosEnc; onChange: (f: FiltrosEnc) => void; pessoas: string[]; filiais: string[]; nomeFilial: (id: string) => string; rotuloData?: string; rotuloQuem?: string;
 }) {
   const c = useCores();
   const mudar = (m: Partial<FiltrosEnc>) => onChange({ ...f, ...m });
@@ -454,7 +633,7 @@ function FiltrosEncerrados({ valor: f, onChange, pessoas, filiais, nomeFilial: n
         <Text style={[k.b, { color: c.text, fontSize: 15, flex: 1 }]}>Filtros</Text>
         {ativo ? <Pressable accessibilityRole="button" hitSlop={8} onPress={() => onChange(FILTROS_VAZIOS)}><Text style={[k.b, { color: c.accentText, fontSize: 13.5 }]}>Limpar filtros</Text></Pressable> : null}
       </View>
-      <Rotulo>Data de abertura</Rotulo>
+      <Rotulo>{rotuloData}</Rotulo>
       <Fichas opcoes={['tudo', '30', '90', 'ano', 'datas'] as Periodo[]} valor={f.periodo} onChange={p => mudar({ periodo: p })} rotulo={p => ROTULO_PERIODO[p]} />
       {f.periodo === 'datas' ? (
         <View style={k.linha}>
@@ -465,7 +644,7 @@ function FiltrosEncerrados({ valor: f, onChange, pessoas, filiais, nomeFilial: n
         </View>
       ) : null}
       {pessoas.length ? <>
-        <Rotulo>Aberto por</Rotulo>
+        <Rotulo>{rotuloQuem}</Rotulo>
         <Fichas opcoes={[TODOS, ...pessoas]} valor={f.quem ?? TODOS} onChange={q => mudar({ quem: q === TODOS ? null : q })} rotulo={q => (q === TODOS ? 'Todos' : q)} />
       </> : null}
       {filiais.length > 1 ? <>
@@ -482,6 +661,8 @@ function FiltrosEncerrados({ valor: f, onChange, pessoas, filiais, nomeFilial: n
 const ARRASTE_EDITAR = { rotulo: 'Editar', cor: '#1d4ed8', icone: PencilSimpleIcon } as const;
 const ARRASTE_REABRIR = { rotulo: 'Reabrir', cor: '#15803d', icone: ResetIcon } as const;
 const ARRASTE_EXCLUIR = { rotulo: 'Excluir', cor: '#c0262d', icone: TrashIcon } as const;
+/** Reabrir é só do administrador: para as demais contas o gesto fica travado. */
+const SEM_REABRIR = { ...ARRASTE_REABRIR, habilitada: false } as const;
 
 /** Exclui a contagem e as coletas dela (em todos os aparelhos). */
 function excluirContagem(ct: Contagem, depois?: () => void) {
@@ -539,7 +720,11 @@ function CartaoInventario({ inv, dados, onPress, agrupado = false }: { inv: Inve
   );
 }
 
-function AbrirInventario({ dados, nav }: { dados: Dados; nav: Nav }) {
+/**
+ * Abrir inventário (auditoria) ou abrir contagem (`contagem`: filial e tela Contagens). A contagem traz o próprio PDF de
+ * saldos: por baixo, abre um inventário avulso só dela (encerra sozinho quando ela termina) e segue para as categorias.
+ */
+function AbrirInventario({ dados, nav, contagem = false }: { dados: Dados; nav: Nav; contagem?: boolean }) {
   const c = useCores();
   // Conta de filial: a filial é sempre a dela. Auditoria: padrão deste aparelho (Configurações).
   const { filialConta } = useAuth();
@@ -564,29 +749,32 @@ function AbrirInventario({ dados, nav }: { dados: Dados; nav: Nav }) {
     if (!filialId) { notify('Escolha a filial'); return; }
     if (!base) { notify('Base de códigos de barra pendente', filialConta ? 'A base de códigos de barra é cadastrada pela auditoria. Peça ao administrador para importá-la.' : 'Importe a relação de códigos de barra da rede (ou desta filial) antes de abrir o inventário.'); return; }
     // Os saldos podem vir já na abertura (PDF ou API do Petros) ou ficar para a primeira contagem do inventário.
+    // Na contagem, o PDF é obrigatório: cada contagem usa o saldo tirado na hora de contar.
     const comSaldos = fonte === 'petros' || !!arquivo || !!arquivoVenda;
+    if (contagem && !comSaldos) { notify('Escolha o PDF de saldos', 'Cada contagem usa a Conferência de Estoque tirada na hora de contar (custo, venda ou os dois).'); return; }
     setEnviando(true);
     const id = uid('inv');
     try {
-      inventariosCol.put({ id, codigo: proximoCodigo(dados.inventarios.map(i => i.codigo), filialConta ? 'CNT' : 'INV'), filial_id: filialId, nome: nomeInv.trim().slice(0, 80), tipo, status: comSaldos ? 'carregando' : 'aberto', fonte, arquivo: arquivo?.nome ?? '', itens_total: 0, erp_em: null, encerrado_em: null, enviado_erp_em: null });
+      inventariosCol.put({ id, codigo: proximoCodigo(dados.inventarios.map(i => i.codigo), filialConta || contagem ? 'CNT' : 'INV'), filial_id: filialId, nome: contagem ? '' : nomeInv.trim().slice(0, 80), tipo: contagem ? 'completo' : tipo, status: comSaldos ? 'carregando' : 'aberto', fonte, arquivo: arquivo?.nome ?? '', itens_total: 0, erp_em: null, encerrado_em: null, enviado_erp_em: null, ...(contagem ? { avulso: true } : {}) });
       await inventariosCol.flush();
       if (comSaldos) {
         const r = await carregarErp(id, fonte, arquivo ?? undefined, arquivoVenda ?? undefined);
         await inventariosCol.sync();
         if (r.avisos.length) notify(`${r.itens.toLocaleString('pt-BR')} itens carregados`, r.avisos.join('\n'));
       }
-      nav.trocar({ n: 'inventario', id });
+      nav.trocar(contagem ? { n: 'nova', inv: id } : { n: 'inventario', id });
     } catch (e) {
-      notify('Inventário não aberto', `${e instanceof Error ? e.message : ''}\n\nO inventário ficou como "carregando": abra-o para tentar carregar os saldos de novo.`);
+      notify(contagem ? 'Contagem não aberta' : 'Inventário não aberto', `${e instanceof Error ? e.message : ''}\n\n${contagem ? 'Os saldos não foram carregados: a contagem fica na lista como "Falta carregar os saldos"; toque nela para tentar de novo.' : 'O inventário ficou como "carregando": abra-o para tentar carregar os saldos de novo.'}`);
       await inventariosCol.sync().catch(() => undefined);
     } finally { setEnviando(false); }
   };
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <Topo titulo="Abrir inventário" sub={filialConta ? filialCurta(dados, filialConta) : 'Selecione a filial e o tipo'} onVoltar={nav.voltar} />
+      <Topo titulo={contagem ? 'Abrir contagem' : 'Abrir inventário'} sub={filialConta ? filialCurta(dados, filialConta) : contagem ? 'Filial e PDF de saldos' : 'Selecione a filial e o tipo'} onVoltar={nav.voltar} />
       <Corpo rodape={<>
-        <Botao titulo={enviando ? 'Abrindo…' : fonte === 'petros' || arquivo || arquivoVenda ? 'Abrir e carregar saldos' : 'Abrir inventário'} onPress={() => void abrir()} desabilitado={enviando || !filialId || !base} />
+        <Botao titulo={enviando ? (contagem ? 'Carregando os saldos…' : 'Abrindo…') : contagem ? 'Carregar saldos e escolher categorias' : fonte === 'petros' || arquivo || arquivoVenda ? 'Abrir e carregar saldos' : 'Abrir inventário'} onPress={() => void abrir()}
+          desabilitado={enviando || !filialId || !base || (contagem && fonte === 'arquivo' && !arquivo && !arquivoVenda)} />
         <Botao titulo="Cancelar" tipo="s" onPress={nav.voltar} desabilitado={enviando} />
       </>}>
         <Rotulo>Filial</Rotulo>
@@ -594,7 +782,7 @@ function AbrirInventario({ dados, nav }: { dados: Dados; nav: Nav }) {
           <Text style={[k.selectTxt, { color: filialId ? c.text : c.textFaint }]} numberOfLines={1}>{filialId ? nomeFilial(dados, filialId) : 'Escolha a filial'}</Text>
           {filialConta ? null : <CaretDownIcon size={18} color={c.textMuted} />}
         </Pressable>
-        {abertosDaFilial.length ? <Text style={[k.cap, { color: c.textMuted }]}>Esta filial já tem {abertosDaFilial.map(x => x.codigo).join(', ')} aberto{abertosDaFilial.length === 1 ? '' : 's'}. Você pode abrir mais um.</Text> : null}
+        {abertosDaFilial.length && !contagem ? <Text style={[k.cap, { color: c.textMuted }]}>Esta filial já tem {abertosDaFilial.map(x => x.codigo).join(', ')} aberto{abertosDaFilial.length === 1 ? '' : 's'}. Você pode abrir mais um.</Text> : null}
         {filialId ? (
           <Cartao onPress={filialConta ? undefined : () => nav.ir({ n: 'bases', filial: filialId })}>
             <View style={k.linha}>
@@ -607,19 +795,23 @@ function AbrirInventario({ dados, nav }: { dados: Dados; nav: Nav }) {
             </View>
           </Cartao>
         ) : null}
+        {contagem ? null : <>
         <Rotulo>Nome do inventário (opcional)</Rotulo>
         <Field value={nomeInv} onChangeText={setNomeInv} placeholder="Ex.: Balanço de novembro" maxLength={80} />
         <Text style={[k.cap, { color: c.textMuted }]}>O código ({proximoCodigo(dados.inventarios.map(i => i.codigo), filialConta ? 'CNT' : 'INV')}) continua sendo a identificação; o nome aparece junto nas telas e nos relatórios.</Text>
         <Rotulo>Tipo de inventário</Rotulo>
         <Segmentos opcoes={[{ id: 'completo', titulo: 'Completo' }, { id: 'parcial', titulo: 'Parcial' }]} valor={tipo} onChange={setTipo} />
+        </>}
         <Cartao>
           <Text style={[k.cTit, { color: c.text }]}>Pista e Conveniência</Text>
           <Text style={[k.cTxt, { color: c.textMuted }]}>Na primeira contagem, importe o relatório de saldos com todas as categorias. Ao montar a contagem, cada categoria mostra se é Pista ou Conveniência: toque no rótulo para trocar. A escolha fica guardada para a rede e os próximos inventários.</Text>
           <View style={k.linha}><Pilula texto="Pista" tom="alerta" /><Pilula texto="Conveniência" tom="neutro" /></View>
           <Text style={[k.cap, { color: c.textMuted }]}>Sem escolha (marcadas com ?), o app sugere pelo nome: acessórios, aditivos, lubrificantes e filtros são Pista. Só entram itens com saldo diferente de zero na filial.</Text>
         </Cartao>
-        <Rotulo>Saldos do Petros (opcional)</Rotulo>
-        <Text style={[k.cap, { color: c.textMuted }]}>Pode abrir o inventário sem arquivo: o PDF de saldos é pedido quando você abrir a primeira contagem dentro dele. Se já tiver o PDF, carregue agora.</Text>
+        <Rotulo>{contagem ? 'Saldos do Petros desta contagem' : 'Saldos do Petros (opcional)'}</Rotulo>
+        <Text style={[k.cap, { color: c.textMuted }]}>{contagem
+          ? 'Cada contagem traz o PDF de saldos tirado na hora de contar: o início da contagem é o horário de impressão dele. Depois você escolhe o método, as categorias e começa a contar.'
+          : 'Pode abrir o inventário sem arquivo: o PDF de saldos é pedido quando você abrir a primeira contagem dentro dele. Se já tiver o PDF, carregue agora.'}</Text>
         <Segmentos opcoes={[{ id: 'arquivo', titulo: 'Arquivo exportado', sub: 'PDF ou CSV' }, { id: 'petros', titulo: 'API do Petros', sub: petros ? 'Conectada' : 'Em breve', desab: !petros }]} valor={fonte} onChange={setFonte} />
         {fonte === 'arquivo' ? <ArquivosErp custo={arquivo} setCusto={setArquivo} venda={arquivoVenda} setVenda={setArquivoVenda} /> : null}
       </Corpo>
@@ -840,9 +1032,11 @@ function InventarioTela({ inv, dados, nav }: { inv: Inventario; dados: Dados; na
   /** Alguma contagem cega ainda em andamento (quem não é administrador não vê o relatório do inventário até terminar). */
   const cegaAberta = !isAdmin && dados.contagens.some(x => x.inventario_id === inv.id && x.cega && !concluida(x));
   // Contagem concluída: volta na última rodada que teve itens. Uma rodada específica reabre pelo menu ⋮ da contagem.
+  // Só o administrador reabre (pedido do usuário, 16/12/2026): as demais contas lançam como está.
   const reabrirContagem = (ct: Contagem, itens: Produto[], q: ReturnType<typeof quantidades>) => {
+    if (!isAdmin) { notify('Só o administrador reabre', 'A contagem fica como foi lançada.'); return; }
     if (ct.cega) { notify('Contagem cega não reabre', 'Depois de ver as sobras e as faltas, a contagem cega não pode ser reaberta. Se precisar contar de novo, abra uma nova contagem cega.'); return; }
-    contagensCol.put(reabrirRodada(ct, ultimaRodadaComItens(itens, q), usuario));
+    contagensCol.put(reabrirRodada(ct, ultimaRodadaComItens(itens, q, nRodadas(ct)), usuario));
   };
   const { produtos, erro } = useProdutos(inv);
   const col = useColetas(inv.id);
@@ -897,9 +1091,9 @@ function InventarioTela({ inv, dados, nav }: { inv: Inventario; dados: Dados; na
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <Topo titulo={rotuloInv(inv)} sub={inv.erp_em ? `${sub} · saldo ${dataHora(inv.saldo_em ?? inv.erp_em)}` : `${sub} · sem saldos carregados`} onVoltar={nav.voltar} />
       <Corpo rodape={enc
-        ? <><Botao titulo="Ver relatório" onPress={() => nav.ir({ n: 'relatorio', inv: inv.id })} /><Botao titulo="Reabrir inventário" tipo="s" onPress={() => {
+        ? <><Botao titulo="Ver relatório" onPress={() => nav.ir({ n: 'relatorio', inv: inv.id })} />{isAdmin ? <Botao titulo="Reabrir inventário" tipo="s" onPress={() => {
           confirmAction('Reabrir inventário?', 'As contagens voltam a aceitar leituras.', 'Reabrir', () => reabrirInventario(inv));
-        }} /></>
+        }} /> : null}</>
         : <><Botao titulo="Abrir nova contagem" onPress={() => nav.ir({ n: 'nova', inv: inv.id })} desabilitado={!produtos} /><Botao titulo="Finalizar inventário" tipo="s" onPress={finalizarInv} desabilitado={!contagens.length} /></>}>
         {inv.erp_em ? <Cartao style={k.linha}>
           <Anel pct={prog.pct} />
@@ -918,13 +1112,13 @@ function InventarioTela({ inv, dados, nav }: { inv: Inventario; dados: Dados; na
           const cartao = (
             <Cartao onPress={() => nav.ir({ n: 'contagem', id: ct.id, aba: 'itens' })}>
               <Text style={[k.cTit, { color: c.text }]}>{ct.nome}</Text>
-              <Text style={[k.cTxt, { color: c.textMuted }]}>{ROTULO_CLASSE[ct.classe]} · {ct.classe === 'completa' ? 'todas as categorias' : `${ct.categorias.length} categoria${ct.categorias.length === 1 ? '' : 's'}`}{veSaldo(ct, isAdmin) ? ` · ${Math.round(pc * 100)}%` : ''}{ct.cega ? ' · contagem cega' : ''}</Text>
+              <Text style={[k.cTxt, { color: c.textMuted }]}>{metodoDe(ct) === 'unico' ? 'Método único · ' : ''}{ROTULO_CLASSE[ct.classe]} · {ct.classe === 'completa' ? 'todas as categorias' : `${ct.categorias.length} categoria${ct.categorias.length === 1 ? '' : 's'}`}{veSaldo(ct, isAdmin) ? ` · ${Math.round(pc * 100)}%` : ''}{ct.cega ? ' · contagem cega' : ''}</Text>
               {ct.criado_por_nome ? <Text style={[k.cap, { color: c.textMuted }]} numberOfLines={1}>Criada por <Text style={[k.b, { color: c.text }]}>{ct.criado_por_nome}</Text>{ct.criado_em ? ` · ${dataHora(ct.criado_em)}` : ''}</Text> : null}
               <Text style={[k.cap, { color: c.textMuted }]}>{textoTempo(ct, inv, agora, true)}</Text>
               <View style={[k.linha, { flexWrap: 'wrap' }]}>{ct.pausada ? <Pilula texto="Pausada" tom="alerta" /> : null}{ct.rodadas.map((r, i) => <Pilula key={i} texto={`${i + 1}ª ${ROTULO_RODADA[r]}`} tom={tomRodada(r)} icone={r === 'andamento' && !ct.pausada ? HourglassIcon : undefined} />)}</View>
               {feita && !enc ? (
                 <View style={k.linha}>
-                  {ct.cega ? null : <View style={{ flex: 1 }}><Botao titulo="Reabrir contagem" tipo="s" onPress={() => reabrirContagem(ct, itens, q)} /></View>}
+                  {ct.cega || !isAdmin ? null : <View style={{ flex: 1 }}><Botao titulo="Reabrir contagem" tipo="s" onPress={() => reabrirContagem(ct, itens, q)} /></View>}
                   <View style={{ flex: 1 }}><Botao titulo="Ver relatório" tipo="s" onPress={() => nav.ir({ n: 'relatorio', inv: inv.id, contagem: ct.id })} /></View>
                 </View>
               ) : null}
@@ -932,14 +1126,14 @@ function InventarioTela({ inv, dados, nav }: { inv: Inventario; dados: Dados; na
           );
           // Arrastar: direita edita (ou reabre a contagem concluída); esquerda exclui.
           return enc ? <View key={ct.id}>{cartao}</View> : (
-            <Deslizavel key={ct.id} raio={16} direita={feita ? ARRASTE_REABRIR : ARRASTE_EDITAR} esquerda={ARRASTE_EXCLUIR}
+            <Deslizavel key={ct.id} raio={16} direita={feita ? (isAdmin ? ARRASTE_REABRIR : SEM_REABRIR) : ARRASTE_EDITAR} esquerda={ARRASTE_EXCLUIR}
               onDireita={() => (feita ? reabrirContagem(ct, itens, q) : nav.ir({ n: 'nova', inv: inv.id, editar: ct.id }))}
               onEsquerda={() => excluirContagem(ct)}>
               {cartao}
             </Deslizavel>
           );
         })}
-        {contagens.length && !enc ? <Text style={[k.cap, { color: c.textMuted }]}>Arraste uma contagem: para a direita edita (ou reabre, se concluída); para a esquerda exclui.</Text> : null}
+        {contagens.length && !enc ? <Text style={[k.cap, { color: c.textMuted }]}>Arraste uma contagem: para a direita edita{isAdmin ? ' (ou reabre, se concluída)' : ''}; para a esquerda exclui.{isAdmin ? '' : ' Reabrir é só com o administrador.'}</Text> : null}
         {contagens.length ? (
           <Cartao onPress={() => (cegaAberta ? notify('Contagem cega em andamento', 'O relatório do inventário abre quando as contagens cegas terminarem.') : nav.ir({ n: 'relatorio', inv: inv.id }))}>
             <View style={k.linha}>
@@ -1021,9 +1215,15 @@ function NovaContagemForm({ inv, dados, nav, editar }: { inv: Inventario; dados:
     editar ? (editar.classe === 'mista' ? ['pista', 'conveniencia'] : [editar.classe]) : parcial ? ['conveniencia'] : ['completa']);
   const [cats, setCats] = useState<string[]>(editar?.categorias ?? []);
   const { isAdmin } = useAuth();
-  const [cega, setCega] = useState<boolean>(editar?.cega ?? false);
+  const perm = usePermissoes();
+  /** A filial sem "Contar vendo o saldo" (controle de acesso) só abre contagem cega. */
+  const soCega = !perm.pode('coleta.saldo');
+  const [cega, setCega] = useState<boolean>(editar?.cega ?? soCega);
   /** Contagem cega em andamento: só o administrador pode desligar (senão quem conta veria o saldo no meio). */
-  const travaCega = !!editar?.cega && !isAdmin;
+  const travaCega = (!!editar?.cega && !isAdmin) || soCega;
+  // Método de coleta (escolhido ao criar): normal = 3 contagens; único = 1. A filial usa os que o administrador liberou.
+  const metodos = (['normal', 'unico'] as Metodo[]).filter(m => perm.pode(m === 'normal' ? 'coleta.normal' : 'coleta.unico'));
+  const [metodo, setMetodo] = useState<Metodo>(editar ? metodoDe(editar) : metodos[0] ?? 'normal');
   const completa = classes.includes('completa');
   /** Completa sem nenhuma categoria marcada = todas as categorias; marcando, conta só as marcadas. */
   const todas = completa && !cats.length;
@@ -1059,12 +1259,16 @@ function NovaContagemForm({ inv, dados, nav, editar }: { inv: Inventario; dados:
     const classe: ClasseContagem = todas ? 'completa' : classesMarcadas.length > 1 ? 'mista' : classesMarcadas[0] ?? (classes[0] === 'completa' ? 'mista' : classes[0]);
     if (editar) {
       // Edição no meio da contagem: mantém as rodadas e as coletas; muda nome, classificação e categorias.
-      contagensCol.put({ ...editar, nome: nome.trim() || editar.nome, classe, categorias: todas ? [] : cats, cega: travaCega ? true : cega });
+      contagensCol.put({ ...editar, nome: nome.trim() || editar.nome, classe, categorias: todas ? [] : cats, cega: travaCega ? editar.cega || soCega : cega });
       nav.voltar();
       return;
     }
+    if (!metodos.includes(metodo)) { notify('Método não liberado', 'O administrador não liberou este método de coleta para a filial.'); return; }
     const id = uid('cont');
-    contagensCol.put({ id, inventario_id: inv.id, nome: nome.trim() || (todas ? 'Contagem completa' : cats.length === 1 ? cats[0] : `${ROTULO_CLASSE[classe]} (${cats.length} categorias)`), classe, categorias: todas ? [] : cats, rodadas: ['andamento', 'aguardando', 'aguardando'], cega });
+    const nomeFinal = nome.trim() || (todas ? 'Contagem completa' : cats.length === 1 ? cats[0] : `${ROTULO_CLASSE[classe]} (${cats.length} categorias)`);
+    contagensCol.put({ id, inventario_id: inv.id, nome: nomeFinal, classe, categorias: todas ? [] : cats, rodadas: rodadasIniciais(metodo), cega: cega || soCega });
+    // Inventário aberto junto com a contagem: leva o nome dela (títulos e relatórios).
+    if (inv.avulso && !inv.nome?.trim()) inventariosCol.put({ ...inv, nome: nomeFinal.slice(0, 80) });
     nav.trocar({ n: 'contagem', id, aba: COLETA_AQUI ? 'coleta' : 'itens' });
   };
   const opcoes = (parcial ? [] : [{ id: 'completa' as ClasseContagem, titulo: 'Completa' }]).concat([{ id: 'pista', titulo: 'Pista' }, { id: 'conveniencia', titulo: 'Conveniência' }]);
@@ -1077,10 +1281,14 @@ function NovaContagemForm({ inv, dados, nav, editar }: { inv: Inventario; dados:
       </>}>
         <Rotulo>Nome da contagem</Rotulo>
         <Field value={nome} onChangeText={setNome} placeholder={todas ? 'Contagem completa' : 'Ex.: Bebidas alcoólicas'} />
+        <Rotulo>Método de coleta</Rotulo>
+        {editar ? <Text style={[k.cTxt, { color: c.text }]}>{ROTULO_METODO[metodoDe(editar)]}</Text>
+          : <Segmentos opcoes={[{ id: 'normal' as Metodo, titulo: 'Normal', sub: '3 contagens', desab: !metodos.includes('normal') }, { id: 'unico' as Metodo, titulo: 'Único', sub: '1 contagem', desab: !metodos.includes('unico') }]} valor={metodo} onChange={setMetodo} />}
+        <Text style={[k.cap, { color: c.textMuted }]}>{metodo === 'unico' ? 'Uma contagem só: ao finalizar, cada item fica com a quantidade coletada (não coletado = 0).' : 'A 2ª contagem reconta divergentes e não coletados; a 3ª confirma o que ainda não bateu.'} Depois de finalizada, só o administrador reabre.</Text>
         <Rotulo>Saldo para quem conta</Rotulo>
         <Segmentos opcoes={[{ id: 'aberta', titulo: 'Mostrar o saldo' }, { id: 'cega', titulo: 'Contagem cega', sub: 'sem ver o saldo', desab: travaCega }]}
-          valor={cega ? 'cega' : 'aberta'} onChange={v => { if (travaCega) { notify('Contagem cega', 'Só o administrador pode mostrar o saldo de uma contagem cega.'); return; } setCega(v === 'cega'); }} />
-        {cega ? <Text style={[k.cap, { color: c.textMuted }]}>Quem conta não vê o saldo do Petros nem se o item está certo ou errado. Ao terminar a contagem, o Detalhamento mostra as sobras e as faltas. Uma contagem cega concluída não pode ser reaberta. O administrador vê tudo.</Text> : null}
+          valor={cega || soCega ? 'cega' : 'aberta'} onChange={v => { if (travaCega) { notify('Contagem cega', soCega ? 'O administrador definiu que as contagens desta filial são cegas.' : 'Só o administrador pode mostrar o saldo de uma contagem cega.'); return; } setCega(v === 'cega'); }} />
+        {cega || soCega ? <Text style={[k.cap, { color: c.textMuted }]}>Quem conta não vê o saldo do Petros nem se o item está certo ou errado. Ao terminar a contagem, o Detalhamento mostra as sobras e as faltas. Uma contagem cega concluída não pode ser reaberta. O administrador vê tudo.</Text> : null}
         <Rotulo>Classificação</Rotulo>
         <Segmentos opcoes={opcoes} valor={classes} multi onChange={alternarClasse} />
         {editar ? <Text style={[k.cap, { color: c.textMuted }]}>Incluir ou tirar categorias no meio da contagem: os itens das categorias novas entram como pendentes; o que já foi coletado continua salvo.</Text> : null}
@@ -1150,13 +1358,15 @@ function ContagemTela({ c: ct, inv, dados, tela: telaPedida, nav }: { c: Contage
   const { produtos } = useProdutos(inv);
   const col = useColetas(inv.id);
   const atual = rodadaAtual(ct);
-  const r: Rodada = tela.rodada ?? atual ?? 3;
+  const nRod = nRodadas(ct);
+  const r: Rodada = (Math.min(tela.rodada ?? atual ?? nRod, nRod)) as Rodada;
+  const perm = usePermissoes();
   const q = useMemo(() => quantidades(col.list, ct.id), [col.list, ct.id]);
   const itens = useMemo(() => (produtos ? escopo(ct, produtos, q) : []), [produtos, ct, q]);
   const lista = useMemo(() => itensDaRodada(r, itens, q), [r, itens, q]);
   // Percentual das categorias desta contagem (o mesmo do cartão da contagem), não do inventário inteiro.
   const prog = produtos ? percentualContagem(ct, itens, q).pct : 0;
-  const ativa = ct.rodadas[r - 1] === 'andamento' && inv.status !== 'encerrado' && !ct.pausada;
+  const ativa = ct.rodadas[r - 1] === 'andamento' && inv.status !== 'encerrado' && !ct.pausada && perm.nivel('coleta') === 'lancar';
   const { isAdmin } = useAuth();
   const verSaldo = veSaldo(ct, isAdmin);
   // Cega: o progresso é por itens coletados (o percentual por quantidade deixaria deduzir o saldo).
@@ -1234,24 +1444,29 @@ function ContagemTela({ c: ct, inv, dados, tela: telaPedida, nav }: { c: Contage
   // Cada pausa guarda o intervalo (e quem pausou), para mostrar quanto tempo a contagem ficou parada.
   const pausar = () => { contagensCol.put(alternarPausa(ct, usuario)); setMenu(false); };
   // Botão de pausa no topo (todas as abas): pausar para os aparelhos, então confirma; retomar é direto.
-  const podePausar = !encerrado && (!!ct.pausada || ct.rodadas.includes('andamento'));
+  const podePausar = !encerrado && perm.pode('coleta.pausar') && (!!ct.pausada || ct.rodadas.includes('andamento'));
   const trocarPausa = () => {
     if (ct.pausada) { contagensCol.put(alternarPausa(ct)); return; }
     confirmAction('Pausar a contagem?', 'Nenhum aparelho recebe leituras desta contagem até ela ser retomada. O que já foi coletado continua valendo. O tempo pausado aparece na contagem e no relatório.', 'Pausar', () => contagensCol.put(alternarPausa(ct, usuario)));
   };
   const excluir = () => { setMenu(false); excluirContagem(ct, nav.voltar); };
-  // Reabrir uma rodada finalizada: ela volta a receber leituras; as seguintes voltam a aguardar (o coletado nelas fica).
+  // Reabrir uma rodada finalizada (só o administrador): ela volta a receber leituras; as seguintes voltam a aguardar (o
+  // coletado nelas fica). Com o inventário encerrado (ex.: contagem da filial, que encerra sozinha), ele reabre junto.
   const reabrirUmaRodada = (x: Rodada) => {
     setMenu(false);
-    const seguintes = x === 3 ? '' : x === 2 ? ' A 3ª volta a aguardar.' : ' A 2ª e a 3ª voltam a aguardar.';
-    confirmAction(`Reabrir a ${x}ª contagem?`, `Ela volta a receber leituras.${seguintes} O que já foi coletado continua guardado; ao finalizar de novo, os itens que seguem para a próxima são recalculados. Fica registrado que você reabriu.`, 'Reabrir', () => {
+    if (!isAdmin) { notify('Só o administrador reabre', 'A contagem fica como foi lançada. Peça ao administrador se precisar contar de novo.'); return; }
+    const seguintes = x >= nRod ? '' : x === 2 ? ' A 3ª volta a aguardar.' : ' A 2ª e a 3ª voltam a aguardar.';
+    confirmAction(`Reabrir ${nRod === 1 ? 'a contagem única' : `a ${x}ª contagem`}?`, `Ela volta a receber leituras.${seguintes}${encerrado ? ' O inventário encerrado volta a ficar aberto.' : ''} O que já foi coletado continua guardado; ao finalizar de novo, os itens que seguem para a próxima são recalculados. Fica registrado que você reabriu.`, 'Reabrir', () => {
+      if (encerrado) reabrirInventario(inv);
       contagensCol.put(reabrirRodada(ct, x, usuario));
       mudar({ rodada: x });
     });
   };
+  const verRelatorio = verSaldo && perm.pode('coleta.relatorio');
+  const reabriveis = isAdmin ? ([1, 2, 3] as Rodada[]).filter(x => x <= nRod && podeReabrirRodada(ct, x, itens, q)) : [];
 
   const rodadas = (
-    <Segmentos opcoes={ct.rodadas.map((s, i) => ({ id: String(i + 1) as '1' | '2' | '3', titulo: `Contagem ${i + 1}`, sub: ROTULO_RODADA[s] }))} valor={String(r) as '1' | '2' | '3'} onChange={v => mudar({ rodada: Number(v) as Rodada })} />
+    <Segmentos opcoes={ct.rodadas.map((s, i) => ({ id: String(i + 1) as '1' | '2' | '3', titulo: nomeRodada(ct, (i + 1) as Rodada), sub: ROTULO_RODADA[s] }))} valor={String(r) as '1' | '2' | '3'} onChange={v => mudar({ rodada: Number(v) as Rodada })} />
   );
   const chipsRodadas = (
     <View style={[k.linha, { gap: 6 }]}>
@@ -1260,7 +1475,7 @@ function ContagemTela({ c: ct, inv, dados, tela: telaPedida, nav }: { c: Contage
         return (
           <Pressable key={i} accessibilityRole="radio" accessibilityState={{ selected: on }} onPress={() => mudar({ rodada: (i + 1) as Rodada })}
             style={[k.chip, { borderColor: on ? P.sel : c.borderStrong, backgroundColor: on ? P.sel : c.surface }]}>
-            <Text style={[k.cap, k.b, { color: on ? P.selTxt : c.text }]} numberOfLines={1}>{i + 1}ª · {ROTULO_RODADA[s]}</Text>
+            <Text style={[k.cap, k.b, { color: on ? P.selTxt : c.text }]} numberOfLines={1}>{nRod === 1 ? 'Única' : `${i + 1}ª`} · {ROTULO_RODADA[s]}</Text>
           </Pressable>
         );
       })}
@@ -1270,7 +1485,7 @@ function ContagemTela({ c: ct, inv, dados, tela: telaPedida, nav }: { c: Contage
   return (<SaldoVisivel.Provider value={verSaldo}>
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <Topo titulo={ct.nome} cor={tela.aba === 'coleta' && ativa && simples ? P.verde : undefined}
-        sub={tela.aba === 'coleta' ? `${r}ª contagem · ${filialCurta(dados, inv.filial_id)}${ct.pausada ? ' · PAUSADA' : ''}` : `${rotuloInv(inv)} · ${filialCurta(dados, inv.filial_id)}${ct.pausada ? ' · PAUSADA' : ''}`}
+        sub={tela.aba === 'coleta' ? `${nRod === 1 ? 'Contagem única' : `${r}ª contagem`} · ${filialCurta(dados, inv.filial_id)}${ct.pausada ? ' · PAUSADA' : ''}` : `${rotuloInv(inv)} · ${filialCurta(dados, inv.filial_id)}${ct.pausada ? ' · PAUSADA' : ''}`}
         onVoltar={nav.voltar} direita={<View style={k.linha}>
         {tela.aba === 'coleta' ? <Anel pct={progVisivel} size={46} claro /> : null}
         {podePausar ? (
@@ -1279,7 +1494,7 @@ function ContagemTela({ c: ct, inv, dados, tela: telaPedida, nav }: { c: Contage
             {ct.pausada ? <PlayIcon size={20} color="#fff" weight="fill" /> : <PauseIcon size={20} color="#fff" weight="fill" />}
           </Pressable>
         ) : null}
-        {!encerrado ? <Pressable accessibilityRole="button" accessibilityLabel="Opções da contagem" hitSlop={10} onPress={() => setMenu(true)} style={k.voltar}><DotsThreeVerticalIcon size={24} color="#fff" weight="bold" /></Pressable> : null}
+        {!encerrado || reabriveis.length || verRelatorio ? <Pressable accessibilityRole="button" accessibilityLabel="Opções da contagem" hitSlop={10} onPress={() => setMenu(true)} style={k.voltar}><DotsThreeVerticalIcon size={24} color="#fff" weight="bold" /></Pressable> : null}
       </View>} />
       {ct.pausada ? (
         <Pressable accessibilityRole="button" onPress={trocarPausa} style={[k.linha, { backgroundColor: c.warningSoft, paddingHorizontal: space.lg, paddingVertical: 10 }]}>
@@ -1299,7 +1514,8 @@ function ContagemTela({ c: ct, inv, dados, tela: telaPedida, nav }: { c: Contage
         ))}
       </View>
       {!produtos ? <Carregando texto="Carregando os itens…" />
-        : tela.aba === 'detalhe' ? (verSaldo ? <Detalhamento ct={ct} produtos={produtos} q={q} inv={inv} filial={nomeFilial(dados, inv.filial_id)} coletas={col.list} />
+        : tela.aba === 'detalhe' ? (!perm.pode('coleta.relatorio') ? <Corpo><EmptyState icon={EyeSlashIcon} title="Resultado com a auditoria" text="O administrador não liberou os relatórios desta contagem para a filial." /></Corpo>
+          : verSaldo ? <Detalhamento ct={ct} produtos={produtos} q={q} inv={inv} filial={nomeFilial(dados, inv.filial_id)} coletas={col.list} />
           : <Corpo><EmptyState icon={EyeSlashIcon} title="Contagem cega" text="As sobras e as faltas aparecem aqui quando a contagem terminar. Até lá, conte sem o saldo do Petros." /></Corpo>)
         : tela.aba === 'itens' ? (
           <View style={{ flex: 1 }}>
@@ -1364,7 +1580,7 @@ function ContagemTela({ c: ct, inv, dados, tela: telaPedida, nav }: { c: Contage
                 return linha;
               }}
             />
-            {ativa ? <Rodape><Botao titulo={`Finalizar contagem ${r}`} tipo="s" onPress={() => nav.ir({ n: 'finalizar', id: ct.id, rodada: r })} /></Rodape> : null}
+            {ativa ? <Rodape><Botao titulo={nRod === 1 ? 'Finalizar contagem' : `Finalizar contagem ${r}`} tipo="s" onPress={() => nav.ir({ n: 'finalizar', id: ct.id, rodada: r })} /></Rodape> : null}
           </View>
         ) : semLeitor && ativa ? (
           <View style={{ flex: 1 }}>
@@ -1382,14 +1598,14 @@ function ContagemTela({ c: ct, inv, dados, tela: telaPedida, nav }: { c: Contage
       })() : null}
       {menu ? (
         <Sheet title={ct.nome} onClose={() => setMenu(false)}>
-          <Botao titulo="Editar contagem (nome e categorias)" tipo="s" icone={PencilSimpleIcon} onPress={() => { setMenu(false); nav.ir({ n: 'nova', inv: inv.id, editar: ct.id }); }} />
-          <Botao titulo={ct.pausada ? 'Retomar contagem' : 'Pausar contagem'} tipo="s" icone={ct.pausada ? PlayIcon : PauseIcon} onPress={pausar} />
-          {verSaldo ? <Botao titulo="Ver relatório desta contagem" tipo="s" icone={FileCsvIcon} onPress={() => { setMenu(false); nav.ir({ n: 'relatorio', inv: inv.id, contagem: ct.id }); }} /> : null}
-          {([1, 2, 3] as Rodada[]).filter(x => podeReabrirRodada(ct, x, itens, q)).map(x => (
-            <Botao key={x} titulo={`Reabrir a ${x}ª contagem`} tipo="s" icone={ResetIcon} onPress={() => reabrirUmaRodada(x)} />
+          {!encerrado && perm.pode('coleta.editar') ? <Botao titulo="Editar contagem (nome e categorias)" tipo="s" icone={PencilSimpleIcon} onPress={() => { setMenu(false); nav.ir({ n: 'nova', inv: inv.id, editar: ct.id }); }} /> : null}
+          {podePausar ? <Botao titulo={ct.pausada ? 'Retomar contagem' : 'Pausar contagem'} tipo="s" icone={ct.pausada ? PlayIcon : PauseIcon} onPress={pausar} /> : null}
+          {verRelatorio ? <Botao titulo="Ver relatório desta contagem" tipo="s" icone={FileCsvIcon} onPress={() => { setMenu(false); nav.ir({ n: 'relatorio', inv: inv.id, contagem: ct.id }); }} /> : null}
+          {reabriveis.map(x => (
+            <Botao key={x} titulo={nRod === 1 ? 'Reabrir a contagem única' : `Reabrir a ${x}ª contagem`} tipo="s" icone={ResetIcon} onPress={() => reabrirUmaRodada(x)} />
           ))}
-          <Botao titulo="Excluir contagem" tipo="s" icone={TrashIcon} onPress={excluir} />
-          <Text style={[k.cap, { color: c.textMuted }]}>Pausada, a contagem não recebe leituras até ser retomada. Ao editar, dá para incluir ou tirar categorias no meio da contagem: o que já foi coletado continua valendo.{ct.cega && concluida(ct) ? ' Contagem cega concluída não reabre: quem contou já viu os saldos.' : ''}</Text>
+          {!encerrado && perm.pode('coleta.excluir') ? <Botao titulo="Excluir contagem" tipo="s" icone={TrashIcon} onPress={excluir} /> : null}
+          <Text style={[k.cap, { color: c.textMuted }]}>{`Método ${ROTULO_METODO[metodoDe(ct)].toLowerCase()}. `}Pausada, a contagem não recebe leituras até ser retomada. Ao editar, dá para incluir ou tirar categorias no meio da contagem: o que já foi coletado continua valendo. {isAdmin ? (ct.cega && concluida(ct) ? 'Contagem cega concluída não reabre: quem contou já viu os saldos.' : 'Só o administrador reabre contagens.') : 'Reabrir é só com o administrador: a contagem fica como foi lançada.'}</Text>
         </Sheet>
       ) : null}
     </View>
@@ -1893,7 +2109,7 @@ function Coleta({ ct, r, ativa, produtos, itens, lista, q, sel, setSel, rodadas,
   const p = sel ? produtos.find(x => x.codigo === sel) : undefined;
   const ja = p ? q.get(p.codigo)?.[r - 1] ?? null : null;
   /** Quantidade do item na 1ª, 2ª e 3ª contagem (null = não coletado nela). */
-  const porRodada: [number | null, number | null, number | null] = p ? q.get(p.codigo) ?? [null, null, null] : [null, null, null];
+  const porRodada = (p ? q.get(p.codigo) ?? [null, null, null] : [null, null, null]).slice(0, nRodadas(ct));
   const rotRodadas = porRodada.map((v, i) => `${i + 1}ª: ${v === null ? '—' : fmtQ(v)}`).join('     ');
   const hist = useMemo(() => (p ? col.list.filter(x => x.contagem_id === ct.id && x.rodada === r && x.codigo === p.codigo).flatMap(x => x.hist).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 40) : []), [col.list, ct.id, r, p]);
   // Foco com nova tentativa: no Android o campo de quantidade acaba de ser montado quando o item aparece.
@@ -2011,7 +2227,7 @@ function Coleta({ ct, r, ativa, produtos, itens, lista, q, sel, setSel, rodadas,
       {rodadas}
       {ct.pausada
         ? <EmptyState icon={PauseIcon} title="Contagem pausada" text="Toque em Retomar (aqui ou no botão ▶ do topo) para voltar a coletar." action={{ label: 'Retomar contagem', onPress: () => contagensCol.put(alternarPausa(ct)) }} />
-        : <EmptyState icon={BarcodeIcon} title={`Contagem ${r} ${ROTULO_RODADA[ct.rodadas[r - 1]].toLowerCase()}`} text="Só a contagem em andamento recebe leituras. Para corrigir uma finalizada, reabra-a no menu ⋮ desta contagem (Reabrir a 1ª, 2ª ou 3ª contagem)." />}
+        : <EmptyState icon={BarcodeIcon} title={`${nomeRodada(ct, r)} ${ROTULO_RODADA[ct.rodadas[r - 1] ?? 'finalizada'].toLowerCase()}`} text="Só a contagem em andamento recebe leituras. Para corrigir uma finalizada, só o administrador reabre (menu ⋮ desta contagem)." />}
     </ScrollView>
   );
 
@@ -2109,7 +2325,7 @@ function Coleta({ ct, r, ativa, produtos, itens, lista, q, sel, setSel, rodadas,
               <View style={[k.linha, { gap: 6 }]}>
                 {porRodada.map((v, i) => (
                   <View key={i} style={[k.cMini, { backgroundColor: c.campo, borderWidth: 1, borderColor: i + 1 === r ? P.acao : 'transparent' }]}>
-                    <Text style={[k.cMiniRot, { color: c.textMuted }]}>{i + 1}ª contagem</Text>
+                    <Text style={[k.cMiniRot, { color: c.textMuted }]}>{porRodada.length === 1 ? 'Contagem única' : `${i + 1}ª contagem`}</Text>
                     <Text style={[k.cMiniVal, { color: v === null ? c.textFaint : c.text }]} numberOfLines={1}>{v === null ? '—' : fmtQ(v)}</Text>
                   </View>
                 ))}
@@ -2233,7 +2449,7 @@ function Coleta({ ct, r, ativa, produtos, itens, lista, q, sel, setSel, rodadas,
               <View style={[k.focoRodadas, { borderTopColor: c.border }]}>
                 {porRodada.map((v, i) => (
                   <View key={i} style={k.focoRodada}>
-                    <Text style={[k.focoDadoRot, { color: i + 1 === r ? c.text : c.textMuted }]}>{i + 1}ª contagem</Text>
+                    <Text style={[k.focoDadoRot, { color: i + 1 === r ? c.text : c.textMuted }]}>{porRodada.length === 1 ? 'Contagem única' : `${i + 1}ª contagem`}</Text>
                     <Text style={[k.focoRodadaVal, { color: v === null ? c.textFaint : c.text }, i + 1 === r && { fontWeight: '800' }]}>{v === null ? '—' : fmtQ(v)}</Text>
                   </View>
                 ))}
@@ -2282,34 +2498,53 @@ function Coleta({ ct, r, ativa, produtos, itens, lista, q, sel, setSel, rodadas,
 /* =====================================================================
    Finalizar contagem (rodada)
    ===================================================================== */
-function FinalizarRodada({ c: ct, inv, r, nav }: { c: Contagem; inv: Inventario; r: Rodada; dados: Dados; nav: Nav }) {
+function FinalizarRodada({ c: ct, inv, r, dados, nav }: { c: Contagem; inv: Inventario; r: Rodada; dados: Dados; nav: Nav }) {
   const c = useCores();
   const { produtos } = useProdutos(inv);
   const col = useColetas(inv.id);
   const q = useMemo(() => quantidades(col.list, ct.id), [col.list, ct.id]);
   const itens = useMemo(() => (produtos ? escopo(ct, produtos, q) : []), [produtos, ct, q]);
-  const res = resumoRodada(r, itens, q);
-  const prox = r < 3 ? `Vão para a contagem ${r + 1}` : 'Entram como divergentes';
+  const n = nRodadas(ct);
+  const unico = n === 1;
+  const res = resumoRodada(r, itens, q, n);
+  const prox = r < n ? `Vão para a contagem ${r + 1}` : unico ? 'Entram como falta ou sobra' : 'Entram como divergentes';
+  /** Inventário que encerra sozinho quando as contagens terminam: o avulso (aberto com a contagem) e o da filial. */
+  const encerraSozinho = !!inv.avulso || inv.origem === 'filial';
   const linhas: [number, string, string, Tom][] = [
     [res.corretos, 'Corretos', 'Ficam fechados', 'ok'],
     ...(r === 2 ? [[res.confirmados, 'Divergência confirmada', '2ª igual à 1ª: fica fechado', 'alerta'] as [number, string, string, Tom]] : []),
     [res.divergentes, 'Divergentes (mais ou menos)', prox, 'erro'],
     [res.negativos, 'Saldo negativo', prox, 'erro'],
-    [res.naoColetados, 'Não coletados com saldo', r < 3 ? prox : 'Entram como não encontrados', 'info'],
+    [res.naoColetados, 'Não coletados com saldo', r < n ? prox : 'Entram como não encontrados', 'info'],
   ];
   const finalizar = () => {
-    contagensCol.put({ ...ct, rodadas: finalizarRodada(ct, r, itens, q) });
-    nav.trocar({ n: 'contagem', id: ct.id, aba: 'itens' });
+    const nova = { ...ct, rodadas: finalizarRodada(ct, r, itens, q) };
+    contagensCol.put(nova);
+    const outras = dados.contagens.filter(x => x.inventario_id === inv.id && x.id !== ct.id);
+    if (encerraSozinho && produtos && concluida(nova) && outras.every(concluida) && inv.status !== 'encerrado') {
+      // A contagem terminou: o inventário dela encerra com o resumo (Mapa de Risco e Inventários) e as coletas vão ao servidor.
+      const resumo = resumoDoInventario(produtos, [nova, ...outras], col.list);
+      inventariosCol.put({ ...inv, status: 'encerrado', encerrado_em: new Date().toISOString(), resumo });
+      void (async () => {
+        const pendentes = await salvarNoServidor(inv.id);
+        await apagarCopiaLocal(inv.id);
+        notify(pendentes ? 'Contagem encerrada · envio pendente' : 'Contagem encerrada',
+          pendentes ? `${pendentes} registro(s) ainda não chegaram ao servidor (sem internet). Eles vão sozinhos quando a conexão voltar.` : 'Lançada como está: as coletas foram salvas no servidor. Reabrir é só com o administrador.');
+      })();
+      nav.trocar({ n: 'contagem', id: ct.id, aba: 'detalhe' });
+      return;
+    }
+    nav.trocar({ n: 'contagem', id: ct.id, aba: concluida(nova) ? 'detalhe' : 'itens' });
   };
   const cor = (t: Tom) => (t === 'ok' ? [c.successSoft, c.success] : t === 'erro' ? [c.dangerSoft, c.danger] : t === 'alerta' ? [c.warningSoft, c.warning] : [c.accentSoft, c.accent]);
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <Topo titulo={`Finalizar contagem ${r}`} sub={`${ct.nome} · ${rotuloInv(inv)}`} onVoltar={nav.voltar} />
+      <Topo titulo={unico ? 'Finalizar contagem' : `Finalizar contagem ${r}`} sub={`${ct.nome} · ${rotuloInv(inv)}`} onVoltar={nav.voltar} />
       <Corpo rodape={<>
-        <Botao titulo={`Finalizar contagem ${r}`} onPress={finalizar} desabilitado={!produtos} />
-        <Text style={[k.cap, { color: c.textMuted, textAlign: 'center' }]}>{ct.cega ? 'Contagem cega: quando terminar, as sobras e as faltas aparecem no Detalhamento e ela não pode ser reaberta.' : 'Pode ser reaberta depois. Os itens já coletados são mantidos.'}</Text>
+        <Botao titulo={unico ? 'Finalizar contagem' : `Finalizar contagem ${r}`} onPress={finalizar} desabilitado={!produtos} />
+        <Text style={[k.cap, { color: c.textMuted, textAlign: 'center' }]}>{ct.cega ? 'Contagem cega: quando terminar, as sobras e as faltas aparecem no Detalhamento. ' : ''}{r >= n || encerraSozinho ? 'Fica lançada como está: só o administrador reabre.' : 'Só o administrador reabre uma contagem finalizada. Os itens já coletados são mantidos.'}</Text>
       </>}>
-        <Segmentos opcoes={ct.rodadas.map((s, i) => ({ id: String(i + 1), titulo: `Contagem ${i + 1}`, sub: ROTULO_RODADA[s] }))} valor={String(r)} onChange={() => undefined} />
+        {unico ? null : <Segmentos opcoes={ct.rodadas.map((s, i) => ({ id: String(i + 1), titulo: `Contagem ${i + 1}`, sub: ROTULO_RODADA[s] }))} valor={String(r)} onChange={() => undefined} />}
         <Text style={[k.secao, { color: c.text }]}>Resumo da contagem · {res.total.toLocaleString('pt-BR')} itens</Text>
         {linhas.map(([n, t, s, tom]) => (
           <View key={t} style={[k.item, { backgroundColor: c.surface, borderColor: cor(tom)[1], alignItems: 'center' }]}>
@@ -2318,10 +2553,11 @@ function FinalizarRodada({ c: ct, inv, r, nav }: { c: Contagem; inv: Inventario;
           </View>
         ))}
         <Text style={[k.cap, { color: c.textMuted }]}>
-          {r === 1 ? 'Itens ainda não coletados na contagem 2 seguem para a 3, que confirma os divergentes e os não encontrados. Ao finalizá-la, a contagem é encerrada.'
+          {unico ? `Método único: esta é a única contagem. Ao finalizar, cada item fica com a quantidade coletada (não coletado = 0) e a contagem é encerrada${encerraSozinho ? ' junto com o inventário dela' : ''}.`
+            : r === 1 ? 'Itens ainda não coletados na contagem 2 seguem para a 3, que confirma os divergentes e os não encontrados. Ao finalizá-la, a contagem é encerrada.'
             : r === 2 ? 'A contagem 3 confirma os itens que ainda não bateram. Se nada seguir, a contagem é encerrada.'
             : 'Ao finalizar a contagem 3, a contagem é encerrada com a última quantidade coletada de cada item.'}
-          {res.seguem ? ` ${res.seguem.toLocaleString('pt-BR')} item(ns) seguem para a contagem ${r + 1}.` : ''}
+          {res.seguem && !unico ? ` ${res.seguem.toLocaleString('pt-BR')} item(ns) seguem para a contagem ${r + 1}.` : ''}
         </Text>
       </Corpo>
     </View>
@@ -2412,7 +2648,7 @@ function Relatorio({ inv, dados, nav, divergentes, contagem: soDela }: { inv: In
     const tempos = contagens.map(ct => ({ nome: ct.nome, texto: textoTempo(ct, inv, Date.now(), contagens.length > 1, col.list) }));
     const geral = !soDela && produtos ? percentualGeral(produtos, contagens, col.list) : null;
     try {
-      const como = await copiarParaEmail(relatorioEmail({ inv, filialNome: filial, usuario, soDela: soDela?.nome, rel, geral, tempos }));
+      const como = await copiarParaEmail(relatorioEmail({ inv, filialNome: filial, usuario, soDela: soDela ? rotuloContagem(soDela) : undefined, rel, geral, tempos }));
       setCopiado(como === 'html' ? 'Copiado com os gráficos. Cole no corpo do e-mail (Ctrl+V).' : como === 'texto' ? 'Copiado como texto simples. Cole no corpo do e-mail.' : null);
     } catch (e) { notify('Não foi possível copiar', e instanceof Error ? e.message : ''); }
   };
@@ -2426,7 +2662,7 @@ function Relatorio({ inv, dados, nav, divergentes, contagem: soDela }: { inv: In
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <Topo titulo={soDela ? `Relatório · ${soDela.nome}` : 'Relatório geral do inventário'} sub={`${rotuloInv(inv)} · ${filialCurta(dados, inv.filial_id)} · ${soDela ? 'só esta contagem' : enc ? 'Finalizado' : 'Parcial'}`} onVoltar={nav.voltar} />
+      <Topo titulo={soDela ? `Relatório · ${rotuloContagem(soDela)}` : 'Relatório geral do inventário'} sub={`${rotuloInv(inv)} · ${filialCurta(dados, inv.filial_id)} · ${soDela ? 'só esta contagem' : enc ? 'Finalizado' : 'Parcial'}`} onVoltar={nav.voltar} />
       <Corpo rodape={<>
         <Botao titulo={divergentes ? 'Ocultar itens divergentes' : 'Ver itens divergentes'} onPress={() => nav.trocar({ n: 'relatorio', inv: inv.id, divergentes: !divergentes, contagem: soDela?.id })} desabilitado={!rel} />
         <Botao titulo="Voltar ao início" tipo="s" onPress={nav.inicio} />
@@ -2587,6 +2823,7 @@ function BarraPartes({ partes, altura, trilho }: { partes: [number, string][]; a
 
 /* ---------- Estilos ---------- */
 const k = StyleSheet.create({
+  dia: { fontSize: 12.5, fontWeight: '800', letterSpacing: 0.4, textTransform: 'uppercase', marginTop: 6 },
   filtro: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 38, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1.5 },
   filtroPonto: { width: 8, height: 8, borderRadius: 4 },
   grupo: { gap: space.sm },

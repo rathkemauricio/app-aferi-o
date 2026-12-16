@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DesktopShell } from '../../components/DesktopShell';
 import { TrocarRede } from '../../components/TrocarRede';
 import { useAuth } from '../../lib/auth';
+import { useNivelDaFilialNaSync } from '../../lib/funcoes';
 import { useCentralDeAvisos } from '../../lib/notificacoes';
 import { usePush } from '../../lib/push';
 import { acompanhando, usePresenca } from '../../lib/presenca';
@@ -20,6 +21,8 @@ export default function AppLayout() {
   const pathname = usePathname();
   const { userId } = useAuth();
   usePresenca(pathname);
+  // Controle de acesso da filial: módulos em "Só consulta" não gravam neste aparelho (o banco também barra).
+  useNivelDaFilialNaSync();
   // Central de avisos: aviso novo chega ao vivo e aparece também como aviso rápido (fora da tela Avisos).
   const naTelaDeAvisos = pathname === '/avisos';
   useCentralDeAvisos(userId, a => { if (!naTelaDeAvisos) notify(a.titulo, a.corpo, { tom: 'info' }); });
@@ -37,7 +40,7 @@ export default function AppLayout() {
   }, []);
   useEffect(() => {
     setAvisoSomenteLeitura(() => notify('Só para ver', 'Você está nesta rede como auditor e não pode alterar nada. Para alterar, toque em "Trocar de rede" no alto e escolha "Administrar".', { tom: 'info' }));
-    setAvisoCadastro(() => notify('Cadastro da auditoria', 'Tanques, tabelas, bombas, croqui e os demais cadastros são feitos pela auditoria. A conta da filial vê e lança, mas não altera cadastros.', { tom: 'info' }));
+    setAvisoCadastro(() => notify('Cadastro da auditoria', 'Tanques, tabelas, bombas, croqui e os demais cadastros são feitos pela auditoria. A conta da filial vê e lança, mas não altera cadastros. Módulo marcado como "Só consulta" pelo administrador também não grava.', { tom: 'info' }));
     return () => { setAvisoSomenteLeitura(null); setAvisoCadastro(null); };
   }, []);
   const stack = <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />;

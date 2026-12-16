@@ -277,7 +277,7 @@ export class Collection<T extends SyncRow> {
   /* ---------- Escrita local ---------- */
   private clean(item: T): T { return this.opts.softDelete === false ? item : ({ ...item, deleted_at: null } as T); }
   put(item: T) {
-    if (bloqueado(this.opts.cadastro)) return;
+    if (bloqueado(this.opts.cadastro, this.opts.table)) return;
     const clean = this.clean(item);
     this.items.set(item.id, clean);
     this.outbox.set(item.id, clean);
@@ -285,13 +285,13 @@ export class Collection<T extends SyncRow> {
     this.gravarDepois([item.id]); this.emit(); this.scheduleFlush();
   }
   putMany(list: T[]) {
-    if (bloqueado(this.opts.cadastro)) return;
+    if (bloqueado(this.opts.cadastro, this.opts.table)) return;
     list.forEach(item => { const clean = this.clean(item); this.items.set(item.id, clean); this.outbox.set(item.id, clean); });
     this.listaSuja = true;
     this.gravarDepois(list.map(i => i.id)); this.emit(); this.scheduleFlush();
   }
   remove(id: string) {
-    if (bloqueado(this.opts.cadastro)) return;
+    if (bloqueado(this.opts.cadastro, this.opts.table)) return;
     const cur = this.items.get(id);
     if (!cur) return;
     this.items.delete(id);
@@ -413,9 +413,12 @@ let aoBloquearCadastro: (() => void) | null = null;
 export function setContaDeFilial(on: boolean) { contaDeFilial = on; }
 export const ehContaDeFilial = () => contaDeFilial;
 export function setAvisoCadastro(aviso: (() => void) | null) { aoBloquearCadastro = aviso; }
-function bloqueado(cadastro?: boolean) {
+/** Conta de filial com módulo em "Só consulta" (controle de acesso da filial): as tabelas dele ficam só para ler. */
+let tabelasSoLeitura = new Set<string>();
+export function setTabelasSoLeitura(tabelas: string[]) { tabelasSoLeitura = new Set(tabelas); }
+function bloqueado(cadastro?: boolean, tabela?: string) {
   const porVisita = somenteLeitura;
-  const porFilial = !porVisita && contaDeFilial && !!cadastro;
+  const porFilial = !porVisita && contaDeFilial && (!!cadastro || (!!tabela && tabelasSoLeitura.has(tabela)));
   if (!porVisita && !porFilial) return false;
   if (Date.now() - ultimoAviso > 4000) { ultimoAviso = Date.now(); (porVisita ? aoBloquear : aoBloquearCadastro)?.(); }
   return true;
