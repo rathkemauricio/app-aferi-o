@@ -246,7 +246,10 @@ function ListaInventarios({ dados, nav }: { dados: Dados; nav: Nav }) {
   const ultimaCarga = dados.inventarios.map(i => i.erp_em).filter(Boolean).sort().pop();
   const sub = filialConta ? `Filial ${filialCurta(dados, filialConta)} · ${usuario}` : `Usuário ${usuario} · ${petros ? 'Petros conectado (API)' : ultimaCarga ? `Petros carregado ${new Date(ultimaCarga).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : 'Petros por arquivo'}`;
   const [filtros, setFiltros] = useState<FiltrosEnc>(FILTROS_VAZIOS);
-  const [verTodos, setVerTodos] = useState<Set<string>>(new Set());
+  // Filiais abertas (expandidas) em cada aba: a lista mostra só as filiais; os inventários aparecem ao tocar nela.
+  const [expandidas, setExpandidas] = useState<Set<string>>(new Set());
+  const alternar = (chave: string) => setExpandidas(v => { const n = new Set(v); if (n.has(chave)) n.delete(chave); else n.add(chave); return n; });
+  const emAndamento = (lista: Inventario[]) => lista.some(i => dados.contagens.some(x => x.inventario_id === i.id && x.rodadas.includes('andamento') && !x.pausada));
   const nome = (id: string) => nomeFilial(dados, id);
   const porNome = (a: string, b: string) => nome(a).localeCompare(nome(b), 'pt-BR', { numeric: true });
   // Em aberto: agrupado por filial (a filial pode ter vários abertos); as filiais sem inventário aberto vêm depois.
@@ -308,12 +311,12 @@ function ListaInventarios({ dados, nav }: { dados: Dados; nav: Nav }) {
             ? <EmptyState icon={PackageIcon} title={filialConta ? 'Nenhuma contagem aberta' : 'Nenhum inventário aberto'} text={filialConta ? 'Toque em Abrir inventário e carregue os saldos do Petros da filial.' : 'Toque em Abrir inventário: escolha a filial e carregue os saldos do Petros.'} />
             : <>
               <Text style={[k.secao, { color: c.text }]}>{filialConta ? 'Inventários abertos' : `Filiais com inventário aberto · ${gruposAbertos.length}`}</Text>
-              <Text style={[k.cap, { color: c.textMuted }]}>Toque no inventário para ver as contagens. Arraste para a direita para editar ou para a esquerda para excluir.</Text>
+              <Text style={[k.cap, { color: c.textMuted }]}>Toque na filial para ver os inventários. No inventário, arraste para a direita para editar ou para a esquerda para excluir.</Text>
               {gruposAbertos.map(([fid, lista]) => (
-                <View key={fid} style={k.grupo}>
-                  <CabecaFilial nome={nome(fid)} detalhe={plural(lista.length, 'inventário aberto', 'inventários abertos')} />
+                <CartaoFilial key={fid} nome={nome(fid)} detalhe={plural(lista.length, 'inventário aberto', 'inventários abertos')} andamento={emAndamento(lista)}
+                  aberto={gruposAbertos.length === 1 || expandidas.has(`a:${fid}`)} onAlternar={gruposAbertos.length === 1 ? undefined : () => alternar(`a:${fid}`)}>
                   {lista.map(cartao)}
-                </View>
+                </CartaoFilial>
               ))}
             </>}
           {semAberto.length ? <>
@@ -340,23 +343,13 @@ function ListaInventarios({ dados, nav }: { dados: Dados; nav: Nav }) {
               ? <EmptyState icon={MagnifyingGlassIcon} title="Nada com esses filtros" text="Mude o período, quem abriu ou a filial." action={{ label: 'Limpar filtros', onPress: () => setFiltros(FILTROS_VAZIOS) }} />
               : <>
                 <Text style={[k.secao, { color: c.text }]}>{plural(filtrados.length, 'inventário encerrado', 'inventários encerrados')}{filialConta ? '' : ` · ${plural(gruposEnc.length, 'filial', 'filiais')}`}</Text>
-                <Text style={[k.cap, { color: c.textMuted }]}>Toque para ver o relatório. Arraste para a direita para reabrir ou para a esquerda para excluir.</Text>
-                {gruposEnc.map(([fid, lista]) => {
-                  const todos = verTodos.has(fid) || lista.length <= ENC_POR_FILIAL + 1;
-                  return (
-                    <View key={fid} style={k.grupo}>
-                      <CabecaFilial nome={nome(fid)} detalhe={`${plural(lista.length, 'encerrado', 'encerrados')} · último em ${dataBR(lista[0].encerrado_em)}`} />
-                      {(todos ? lista : lista.slice(0, ENC_POR_FILIAL)).map(cartao)}
-                      {lista.length > ENC_POR_FILIAL + 1 ? (
-                        <Pressable accessibilityRole="button" onPress={() => setVerTodos(v => { const n = new Set(v); if (n.has(fid)) n.delete(fid); else n.add(fid); return n; })}
-                          style={({ pressed }) => [k.verMais, { borderColor: c.border, backgroundColor: c.surface }, pressed && { opacity: 0.7 }]}>
-                          <Text style={[k.b, { color: c.text, fontSize: 14 }]}>{todos ? 'Mostrar menos' : `Ver todos os ${lista.length}`}</Text>
-                          <CaretDownIcon size={14} color={c.text} style={todos ? { transform: [{ rotate: '180deg' }] } : undefined} />
-                        </Pressable>
-                      ) : null}
-                    </View>
-                  );
-                })}
+                <Text style={[k.cap, { color: c.textMuted }]}>Toque na filial para ver os inventários. No inventário, toque para ver o relatório; arraste para a direita para reabrir ou para a esquerda para excluir.</Text>
+                {gruposEnc.map(([fid, lista]) => (
+                  <CartaoFilial key={fid} nome={nome(fid)} detalhe={`${plural(lista.length, 'encerrado', 'encerrados')} · último em ${dataBR(lista[0].encerrado_em)}`}
+                    aberto={gruposEnc.length === 1 || expandidas.has(`e:${fid}`)} onAlternar={gruposEnc.length === 1 ? undefined : () => alternar(`e:${fid}`)}>
+                    {lista.map(cartao)}
+                  </CartaoFilial>
+                ))}
               </>}
         </>}
       </Corpo>
@@ -371,8 +364,6 @@ function agrupar(lista: Inventario[], ordem: (a: Inventario, b: Inventario) => n
   return [...m.entries()].map(([id, l]) => [id, l.sort(ordem)]);
 }
 
-/** Encerrados que aparecem antes do "Ver todos" em cada filial. */
-const ENC_POR_FILIAL = 3;
 type Periodo = 'tudo' | '30' | '90' | 'ano' | 'datas';
 type FiltrosEnc = { periodo: Periodo; de: string; ate: string; quem: string | null; filial: string | null };
 const FILTROS_VAZIOS: FiltrosEnc = { periodo: 'tudo', de: '', ate: '', quem: null, filial: null };
@@ -408,13 +399,25 @@ function filtrarEncerrados(lista: Inventario[], f: FiltrosEnc) {
   });
 }
 
-function CabecaFilial({ nome, detalhe }: { nome: string; detalhe: string }) {
+/** Filial na lista de inventários: fechada mostra só o resumo; ao tocar, abre os inventários dela. Sem onAlternar fica sempre aberta. */
+function CartaoFilial({ nome, detalhe, andamento = false, aberto, onAlternar, children }: {
+  nome: string; detalhe: string; andamento?: boolean; aberto: boolean; onAlternar?: () => void; children: ReactNode;
+}) {
   const c = useCores();
   return (
-    <View style={[k.linha, { paddingHorizontal: 2 }]}>
-      <StorefrontIcon size={18} color={c.text} weight="bold" />
-      <Text style={[k.b, { color: c.text, fontSize: 16, flexShrink: 1 }]} numberOfLines={1}>{nome}</Text>
-      <Text style={[k.cap, { color: c.textMuted, flex: 1, textAlign: 'right' }]} numberOfLines={1}>{detalhe}</Text>
+    <View style={k.grupo}>
+      <Cartao onPress={onAlternar} style={{ paddingVertical: 14 }}>
+        <View style={k.linha} accessibilityState={onAlternar ? { expanded: aberto } : undefined}>
+          <StorefrontIcon size={22} color={c.text} />
+          <View style={{ flex: 1 }}>
+            <Text style={[k.cTit, { color: c.text, fontSize: 16.5 }]} numberOfLines={1}>{nome}</Text>
+            <Text style={[k.cap, { color: c.textMuted }]} numberOfLines={1}>{detalhe}</Text>
+          </View>
+          {andamento ? <Pilula texto="Em andamento" tom="alerta" icone={HourglassIcon} /> : null}
+          {onAlternar ? <CaretDownIcon size={18} color={c.textMuted} style={aberto ? { transform: [{ rotate: '180deg' }] } : undefined} /> : null}
+        </View>
+      </Cartao>
+      {aberto ? <View style={[k.grupo, k.grupoDentro, { borderLeftColor: c.border }]}>{children}</View> : null}
     </View>
   );
 }
@@ -2587,8 +2590,8 @@ const k = StyleSheet.create({
   filtro: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 38, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1.5 },
   filtroPonto: { width: 8, height: 8, borderRadius: 4 },
   grupo: { gap: space.sm },
+  grupoDentro: { marginLeft: space.sm, paddingLeft: space.sm, borderLeftWidth: 2 },
   filialLinha: { paddingVertical: 12 },
-  verMais: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 42, borderRadius: 12, borderWidth: 1 },
   modoSL: { paddingHorizontal: space.lg, paddingVertical: space.sm, borderBottomWidth: 1, width: '100%', maxWidth: pageMaxWidth(720), alignSelf: 'center' },
   linhaLista: { flexDirection: 'column', alignItems: 'stretch', gap: 10, paddingTop: 34, overflow: 'hidden' },
   detalheLista: { borderTopWidth: 1, paddingTop: 10, gap: 10 },
